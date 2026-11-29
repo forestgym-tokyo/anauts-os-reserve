@@ -1,6 +1,6 @@
 .campaign-sheet {
   --sheet-ink: #20252d;
-  --sheet-rule: #36598e;
+  --sheet-rule: rgba(54, 89, 142, 0.45);
   --sheet-blue: #dce8f5;
   width: min(100%, 210mm);
   min-height: 297mm;
@@ -136,24 +136,16 @@
 .campaign-table td {
   height: 6.15mm;
   padding: 1px 3px;
-  position: relative;
   border: 0;
   vertical-align: middle;
 }
 
 .campaign-table tr > :not(:last-child) {
-  border-right: 1px solid rgba(54, 89, 142, 0.45);
+  border-right: 1px solid var(--sheet-rule);
 }
 
-.campaign-table tbody tr:not(:last-child) > td::before {
-  content: "";
-  position: absolute;
-  background: var(--sheet-rule);
-  pointer-events: none;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 0.55px;
+.campaign-table tbody tr:not(:last-child) > td {
+  border-bottom: 1px solid var(--sheet-rule);
 }
 
 .campaign-table th {

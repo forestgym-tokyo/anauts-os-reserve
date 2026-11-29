@@ -149,7 +149,7 @@
 
     const stylesheet = document.createElement("link");
     stylesheet.rel = "stylesheet";
-    stylesheet.href = "./admin-campaign-calculation.css?v=20261128-calculation-grid";
+    stylesheet.href = "./admin-campaign-calculation.css?v=20261129-calculation-row-rules";
     document.head.append(stylesheet);
   }
 
