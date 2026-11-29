@@ -167,11 +167,7 @@
     });
   }
 
-  async function savePdf() {
-    const name = memberNameField.value.trim();
-    const filename = name ? `計算書／${name}さま.pdf` : "計算書.pdf";
-    pdfButton.disabled = true;
-    pdfStatus.textContent = "PDFを作成中…";
+  async function createPdf() {
     const stage = document.createElement("div");
     stage.className = "campaign-pdf-stage";
     stage.setAttribute("aria-hidden", "true");
@@ -194,25 +190,91 @@
       const scale = Math.min(209 / canvas.width, 295 / canvas.height);
       const width = canvas.width * scale;
       pdf.addImage(canvas, "PNG", (210 - width) / 2, 1, width, canvas.height * scale);
-      pdf.save(filename);
+      return pdf;
+    } finally {
+      stage.remove();
+    }
+  }
+
+  const pdfType = "application/pdf";
+  let printUrl;
+
+  async function outputPdf(forPrint) {
+    if (pdfButton.disabled) return;
+    const name = memberNameField.value.trim();
+    const filename = name ? `計算書／${name}さま.pdf` : "計算書.pdf";
+    printButton.disabled = true;
+    pdfButton.disabled = true;
+    pdfStatus.textContent = forPrint ? "印刷用PDFを作成中…" : "PDFを作成中…";
+
+    let preview;
+    try {
+      const shareOnTouchDevice = forPrint && navigator.maxTouchPoints > 0 &&
+        typeof navigator.share === "function" &&
+        navigator.canShare?.({files: [new File([], "計算書.pdf", {type: pdfType})]});
+      if (forPrint && !shareOnTouchDevice) {
+        // Reserve the window during the click, before loading PDF libraries.
+        preview = window.open("", "_blank");
+        if (preview) {
+          preview.opener = null;
+          preview.document.title = "計算書";
+          preview.document.body.textContent = pdfStatus.textContent;
+        }
+      }
+
+      const pdf = await createPdf();
       pdfStatus.textContent = "";
+      if (!forPrint) {
+        pdf.save(filename);
+        return;
+      }
+
+      if (shareOnTouchDevice) {
+        try {
+          await navigator.share({files: [new File([pdf.output("blob")], filename, {type: pdfType})]});
+          return;
+        } catch (error) {
+          if (error.name === "AbortError") return;
+          // A slow render can use up the click's time limit for opening the share menu.
+        }
+      }
+
+      pdf.autoPrint();
+      if (printUrl) URL.revokeObjectURL(printUrl);
+      printUrl = URL.createObjectURL(pdf.output("blob"));
+      if (preview && !preview.closed) {
+        try {
+          preview.location.replace(printUrl);
+          return;
+        } catch {
+          preview.close();
+        }
+      }
+      const link = document.createElement("a");
+      link.href = printUrl;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "印刷用PDFを開く";
+      pdfStatus.replaceChildren(link);
     } catch (error) {
+      preview?.close();
       console.error("Campaign PDF generation failed", error);
       pdfStatus.textContent = "PDFを作成できませんでした。もう一度お試しください。";
     } finally {
-      stage.remove();
+      printButton.disabled = false;
       pdfButton.disabled = false;
     }
   }
 
   window.addEventListener("beforeprint", () => {
+    if (!view.classList.contains("is-active")) return;
     render();
     updatePrintFields();
     sheet.classList.add("campaign-paper");
   });
   window.addEventListener("afterprint", () => sheet.classList.remove("campaign-paper"));
-  printButton.addEventListener("click", () => window.print());
-  pdfButton.addEventListener("click", savePdf);
+  printButton.addEventListener("click", () => outputPdf(true));
+  pdfButton.addEventListener("click", () => outputPdf(false));
   channelField.addEventListener("change", render);
   monthField.addEventListener("change", render);
   function refreshAtTokyoMidnight() {
@@ -232,6 +294,11 @@
   form.addEventListener("change", render);
   form.addEventListener("submit", event => event.preventDefault());
   form.addEventListener("reset", () => queueMicrotask(render));
-  document.querySelector("#logoutButton")?.addEventListener("click", () => form.reset());
+  document.querySelector("#logoutButton")?.addEventListener("click", () => {
+    if (printUrl) URL.revokeObjectURL(printUrl);
+    printUrl = undefined;
+    pdfStatus.textContent = "";
+    form.reset();
+  });
   render();
 });
