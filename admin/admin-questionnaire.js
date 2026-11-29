@@ -255,6 +255,7 @@
     if(second&&String(second.name||"").trim())guests.push({name:String(second.name||"").trim(),phone:String(second.phone||"").trim(),email:String(second.email||"").trim()});
     return guests;
   }
+  window.getTfgTourReservationGuests=printGuests_;
 
   function openPrintModal(r,blank=false){
     const guests=printGuests_(r),tour=isTour_(r);

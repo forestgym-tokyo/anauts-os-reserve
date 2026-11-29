@@ -78,7 +78,8 @@ function fixture(today = "2026-11-09") {
       return draft;
     }}
   });
-  for (const file of ["admin/campaign-calculation-rules.js", "gas/70_TourSameDayEnrollment.gs", "gas/96_TourEnrollmentCompletion.gs"]) {
+  for (const file of ["admin/campaign-calculation-rules.js", "gas/46_TourQuestionnairePrint.js",
+    "gas/70_TourSameDayEnrollment.gs", "gas/96_TourEnrollmentCompletion.gs"]) {
     vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), context, {filename: file});
   }
 
@@ -180,6 +181,7 @@ test("既に本人が登録された予約でも家族と友達を個別に登�
   const prefix = "TOUR_CALC_COMPLETION=";
   const details = JSON.parse(decodeURIComponent(oldNote.split(prefix)[1]));
   delete details.enrollmentType;
+  delete details.guestIndex;
   values[2][7] = oldNote.split(prefix)[0] + prefix + encodeURIComponent(JSON.stringify(details));
 
   const family = {...request({payment: "card", plan: "キャンペーン平日DAY"}),
@@ -215,6 +217,70 @@ test("既に本人が登録された予約でも家族と友達を個別に登�
   assert.equal(values[2][2], reservation.customer_email);
   assert.equal(drafts.length, 3);
   assert.equal(files.length, 3);
+});
+
+test("2名見学の本人②と本人①をそれぞれのマスター行とPDF付き下書きに登録する", () => {
+  const {reservation, drafts, files, values, layout, request, create} = fixture();
+  const second = {name: "見学　二人目", email: "second@example.invalid", phone: "08011112222"};
+  reservation.note = "見学人数：2名\nTFG_TOUR_DATA:" + JSON.stringify({guests: [{}, second]});
+  const applicant1 = {...request(), enrollment_type: "SELF", guest_index: 1, customer_name: reservation.customer_name,
+    customer_email: reservation.customer_email, customer_phone: "08011111111"};
+  const applicant2 = {...request({payment: "card", plan: "キャンペーン平日DAY"}), enrollment_type: "SELF", guest_index: 2,
+    customer_name: second.name, customer_email: second.email, customer_phone: second.phone};
+
+  assert.throws(() => create({...applicant2, guest_index: 3}, true), /対象となる見学者/);
+  assert.equal(create(applicant2, true).member_id, "FWD000012");
+  assert.equal(drafts[0].to, second.email);
+  assert.equal(drafts[0].options.attachments[0].name, "計算書／見学　二人目さま.pdf");
+  assert.equal(layout["B1:G38"].setValues[0][1][1], "FWD000012");
+  assert.throws(() => create({...applicant2, guest_index: 1}, true), /別の本人枠/);
+  assert.throws(() => create({...applicant2, customer_email: "other@example.invalid"}, true), /本人②は登録済み/);
+  assert.equal(create(applicant1, true).member_id, "NGT000013");
+  assert.equal(drafts[1].to, reservation.customer_email);
+  assert.equal(layout["B1:G38"].setValues[0][1][1], "NGT000013");
+  assert.equal(values[2][2], second.email);
+  assert.equal(values[1][2], reservation.customer_email);
+  assert.equal(create(applicant2, true).already_created, true);
+  assert.equal(create(applicant1, true).already_created, true);
+  assert.equal(drafts.length, 2);
+  assert.equal(files.length, 2);
+});
+
+test("旧形式の2人目と、本人番号が保存されていない下書きを取り込む", () => {
+  const {reservation, drafts, values, request, create} = fixture();
+  const second = {...request(), enrollment_type: "SELF", customer_name: "見学 花子", customer_email: "legacy@example.invalid",
+    customer_phone: "08098765432"};
+  assert.throws(() => create({...second, guest_index: 2}, true), /対象となる見学者/);
+  reservation.note = "見学人数：2名\n見学者2 氏名：見学 花子\n見学者2 電話番号：08098765432\n見学者2 メールアドレス：legacy@example.invalid";
+
+  const legacy = create(second, true);
+  const prefix = "TOUR_CALC_COMPLETION=";
+  const [note, encoded] = values[2][7].split(prefix);
+  const details = JSON.parse(decodeURIComponent(encoded));
+  delete details.guestIndex;
+  values[2][7] = note + prefix + encodeURIComponent(JSON.stringify(details));
+
+  assert.equal(create({...second, guest_index: 2}, true).member_id, legacy.member_id);
+  const first = {...request(), enrollment_type: "SELF", guest_index: 1, customer_name: reservation.customer_name,
+    customer_email: reservation.customer_email, customer_phone: "08011111111"};
+  assert.equal(create(first, true).member_id, "NGT000013");
+  assert.equal(drafts.length, 2);
+});
+
+test("PDF作成中に本人②が予約から外れた場合はマスターに登録しない", () => {
+  const {context, reservation, values, drafts, files, request, create} = fixture();
+  const guest = {name: "二人目", email: "second@example.invalid", phone: "08022222222"};
+  reservation.note = "見学人数：2名\nTFG_TOUR_DATA:" + JSON.stringify({guests: [{}, guest]});
+  const createDraft = context.GmailApp.createDraft;
+  context.GmailApp.createDraft = (...args) => {
+    reservation.note = "見学人数：1名";
+    return createDraft(...args);
+  };
+  assert.throws(() => create({...request(), enrollment_type: "SELF", guest_index: 2,
+    customer_name: guest.name, customer_email: guest.email, customer_phone: guest.phone}, true), /見学者の情報が変わりました/);
+  assert.equal(values[2][1], "");
+  assert.equal(drafts[0].deleted, true);
+  assert.equal(files[0].trashed, true);
 });
 
 test("予約の連絡先と入会手続きの住所が空欄でも、入力されたご本人の情報で作成する", () => {

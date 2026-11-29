@@ -53,7 +53,14 @@ function createTourEnrollmentCalculationDraft(body, auth, fromForm = false) {
     if (latest.number !== candidate.number) throw new Error("空き会員番号が更新されました。下書き作成をもう一度お試しください。");
     let confirmedApplicant = visitor;
     if (fromForm) {
-      requireActiveTourCompletionReservation_(visitor.reservationId);
+      const updated = requireActiveTourCompletionReservation_(visitor.reservationId);
+      if (visitor.guestIndex) {
+        const originalGuest = visitor.bookingGuests[visitor.guestIndex - 1];
+        const updatedGuest = getTourQuestionnaireGuests_(updated)[visitor.guestIndex - 1];
+        if (!updatedGuest || Object.keys(originalGuest).some(key => updatedGuest[key] !== originalGuest[key])) {
+          throw new Error("見学者の情報が変わりました。スタッフ予定を更新して入会手続きを開き直してください。");
+        }
+      }
     } else {
       confirmedApplicant = getTourCompletionReservation_(visitor.reservationId);
       if (confirmedApplicant.customerEmail !== visitor.customerEmail || confirmedApplicant.customerName !== visitor.customerName) {
@@ -63,7 +70,8 @@ function createTourEnrollmentCalculationDraft(body, auth, fromForm = false) {
     const draftId = draft.getId();
     if (!draftId) throw new Error("Gmail下書きIDを取得できませんでした。");
     const details = {
-      reservationId: visitor.reservationId, enrollmentType: visitor.enrollmentType, memberId, draftId,
+      reservationId: visitor.reservationId, enrollmentType: visitor.enrollmentType, guestIndex: visitor.guestIndex,
+      memberId, draftId,
       staffCode: String(auth.staff_code || "")
     };
     const pdfId = file.getId();
@@ -123,7 +131,16 @@ function getTourCompletionApplicant_(body) {
   if (!["SELF", "FAMILY", "FRIEND"].includes(applicant.enrollmentType)) {
     throw new Error("入会区分が正しくありません。");
   }
-  requireActiveTourCompletionReservation_(applicant.reservationId);
+  const record = requireActiveTourCompletionReservation_(applicant.reservationId);
+  if (applicant.enrollmentType === "SELF") {
+    const guestIndex = body.guest_index === undefined ? 1 : Number(body.guest_index);
+    const bookingGuests = getTourQuestionnaireGuests_(record);
+    if ((guestIndex !== 1 && guestIndex !== 2) || !bookingGuests[guestIndex - 1]) {
+      throw new Error("入会手続きの対象となる見学者を選択してください。");
+    }
+    applicant.guestIndex = guestIndex;
+    applicant.bookingGuests = bookingGuests;
+  }
   return applicant;
 }
 
@@ -136,7 +153,8 @@ function getTourCompletionReservation_(reservationId) {
   }
   const noteText = value => String(value || "").replace(/[\r\n]+/g, " ").trim();
   return {
-    reservationId: String(reservationId).trim(), enrollmentType: "SELF", customerName, customerEmail,
+    reservationId: String(reservationId).trim(), enrollmentType: "SELF", guestIndex: 1,
+    bookingGuests: getTourQuestionnaireGuests_(record), customerName, customerEmail,
     customerPhone: noteText(record.customer_phone),
     customerAddress: noteText(record.customer_address || record.address)
   };
@@ -159,7 +177,9 @@ function findTourCompletionEntry_(master, visitor) {
   let entry = null;
   let legacy = false;
   const normalizeName = name => String(name || "").normalize("NFKC").replace(/\s+/g, "");
+  const normalizeEmail = email => String(email || "").trim().toLowerCase();
   const applicantName = normalizeName(visitor.customerName);
+  const bookingIdentities = (visitor.bookingGuests || []).map(guest => [normalizeName(guest.name), normalizeEmail(guest.email)]);
   for (let i = 1; i < values.length; i++) {
     const data = values[i];
     const note = String(data[header.note] || "");
@@ -172,16 +192,24 @@ function findTourCompletionEntry_(master, visitor) {
       legacyFields.some(field => field.startsWith(reservationKey));
     if (!sameReservation) continue;
 
-    const sameApplicant = normalizeName(data[header.name]) === applicantName &&
-      String(data[header.email] || "").trim().toLowerCase() === visitor.customerEmail;
-    if (!sameApplicant) {
-      const registeredSelf = details ? !details.enrollmentType || details.enrollmentType === "SELF" :
-        legacyFields.includes("入会区分=本人");
-      if (visitor.enrollmentType === "SELF" && registeredSelf) {
-        throw new Error("この見学予約のご本人は登録済みです。TFG_Masterをご確認ください。");
+    const name = normalizeName(data[header.name]);
+    const email = normalizeEmail(data[header.email]);
+    const sameApplicant = name === applicantName && email === visitor.customerEmail;
+    const registeredSelf = details ? !details.enrollmentType || details.enrollmentType === "SELF" :
+      legacyFields.includes("入会区分=本人");
+    if (visitor.guestIndex && registeredSelf) {
+      // Older drafts used a single SELF type. Match their contacts to the booking before defaulting to guest 1.
+      const historicalIndex = bookingIdentities.findIndex(([guestName, guestEmail]) => name === guestName && email === guestEmail);
+      const registeredIndex = details?.guestIndex ?? Math.max(1, historicalIndex + 1);
+      if (registeredIndex === visitor.guestIndex && !sameApplicant) {
+        const label = bookingIdentities.length === 2 ? `本人${registeredIndex === 1 ? "①" : "②"}` : "ご本人";
+        throw new Error(`この見学予約の${label}は登録済みです。TFG_Masterをご確認ください。`);
       }
-      continue;
+      if (registeredIndex !== visitor.guestIndex && sameApplicant) {
+        throw new Error("この見学者は、この予約の別の本人枠で登録済みです。入会区分をご確認ください。");
+      }
     }
+    if (!sameApplicant) continue;
     if (!details) {
       legacy = true;
       continue;

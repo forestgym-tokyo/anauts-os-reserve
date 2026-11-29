@@ -25,6 +25,7 @@
       .tour-enroll-body{padding:18px 22px}
       .tour-enroll-fields{min-width:0;margin:0;padding:0;border:0}
       .tour-enroll-type{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}
+      .tour-enroll-type.has-two-guests{grid-template-columns:repeat(4,minmax(0,1fr))}
       .tour-enroll-type button{min-height:42px;border:1px solid #d0d5dd;border-radius:10px;
         background:#fff;color:#111;font-weight:800;cursor:pointer}
       .tour-enroll-type button[aria-pressed=true]{background:#173d2e;color:#fff;border-color:#173d2e}
@@ -58,6 +59,7 @@
       .tour-enroll-actions button{min-height:42px}
       .tour-enroll-actions .ghost-button{background:#fff;color:#111;border:1px solid #d0d5dd}
       @media(max-width:420px){
+        .tour-enroll-type.has-two-guests{grid-template-columns:repeat(2,minmax(0,1fr))}
         .tour-enroll-date-row{flex-wrap:wrap}
         .tour-enroll-date-row button{width:100%}
       }
@@ -105,14 +107,22 @@
     calendar.replaceChildren(...elements);
   }
 
-  function open(reservation, trigger, rules) {
+  function open(reservation, trigger, rules, initialGuestIndex = 1) {
     if (document.querySelector(".tour-enroll-overlay")) return;
-    const source = {
-      customer_name: reservation.customer_name || "",
-      customer_email: reservation.customer_email || "",
-      customer_phone: reservation.customer_phone || "",
-      customer_address: reservation.customer_address || reservation.address || ""
-    };
+    const guests = window.getTfgTourReservationGuests?.(reservation) || [{
+      name: reservation.customer_name || "",
+      email: reservation.customer_email || "",
+      phone: reservation.customer_phone || ""
+    }];
+    const twoGuests = guests.length === 2;
+    const guestSources = guests.map((guest, index) => ({
+      customer_name: guest.name,
+      customer_email: guest.email,
+      customer_phone: guest.phone,
+      customer_address: index === 0 ? reservation.customer_address || reservation.address || "" : ""
+    }));
+    const source = guestSources[0];
+    const selfLabel = index => twoGuests ? `本人${index === 1 ? "①" : "②"}` : applicantTypes.SELF;
 
     const overlay = document.createElement("div");
     overlay.className = "tour-enroll-overlay";
@@ -124,8 +134,8 @@
         </div>
         <div class="tour-enroll-body">
           <fieldset class="tour-enroll-fields" aria-label="入会者情報">
-            <div class="tour-enroll-type">
-              <button type="button" data-kind="SELF">本人</button>
+            <div class="tour-enroll-type${twoGuests ? " has-two-guests" : ""}">
+              ${guests.map((_, index) => `<button type="button" data-kind="SELF" data-guest-index="${index + 1}">${selfLabel(index + 1)}</button>`).join("")}
               <button type="button" data-kind="FAMILY">家族</button>
               <button type="button" data-kind="FRIEND">友達</button>
             </div>
@@ -196,11 +206,11 @@
     const submit = find("Submit");
     const closeButton = find("Close");
     let kind = "SELF";
+    let guestIndex = initialGuestIndex;
     let created = tokyoDate.format(new Date());
     let busy = false;
     let completed = false;
 
-    find("Source").textContent = "見学予約者　" + (source.customer_name || "氏名未登録");
     plan.replaceChildren(...Object.entries(rules.tourPlanCodes).map(([label, code]) =>
       new Option(label.replace(/^キャンペーン/, "キャンペーン "), code)));
     benefit.replaceChildren(new Option("2か月目会費無料", "SECOND_MONTH_FREE"),
@@ -240,10 +250,17 @@
       updateSubmit();
     }
 
-    function fillApplicant(type) {
+    function fillApplicant(type, index = 1) {
       kind = type;
-      for (const button of types) button.setAttribute("aria-pressed", String(button.dataset.kind === type));
-      for (const [field, value] of Object.entries(source)) {
+      guestIndex = index;
+      for (const button of types) {
+        const selected = button.dataset.kind === type && Number(button.dataset.guestIndex || 1) === index;
+        button.setAttribute("aria-pressed", String(selected));
+      }
+      const selectedSource = guestSources[index - 1];
+      const label = type === "SELF" && twoGuests ? selfLabel(index) : "見学予約者";
+      find("Source").textContent = `${label}　${selectedSource.customer_name || "氏名未登録"}`;
+      for (const [field, value] of Object.entries(selectedSource)) {
         fields[field].value = type === "SELF" || (type === "FAMILY" && field === "customer_address") ? value : "";
       }
       updateConfirmations();
@@ -275,10 +292,11 @@
       trigger.focus();
     }
 
-    fillApplicant("SELF");
+    fillApplicant("SELF", initialGuestIndex);
     for (const button of types) {
       button.addEventListener("click", () => {
-        if (button.dataset.kind !== kind) fillApplicant(button.dataset.kind);
+        const index = Number(button.dataset.guestIndex || 1);
+        if (button.dataset.kind !== kind || index !== guestIndex) fillApplicant(button.dataset.kind, index);
       });
     }
     fieldset.addEventListener("change", event => {
@@ -316,7 +334,7 @@
       if (busy) return;
       if (completed) {
         close();
-        open(reservation, trigger, rules);
+        open(reservation, trigger, rules, twoGuests && kind === "SELF" ? 3 - guestIndex : 1);
         return;
       }
       if (refreshDate() || submit.disabled) return;
@@ -341,7 +359,7 @@
       const summary = [
         "次の内容で登録し、Gmailの下書きを作成します。",
         "",
-        `入会者　${applicant.customer_name}（${applicantTypes[kind]}）`,
+        `入会者　${applicant.customer_name}（${kind === "SELF" ? selfLabel(guestIndex) : applicantTypes[kind]}）`,
         `宛先　${applicant.customer_email}`,
         `電話番号　${applicant.customer_phone}`,
         ...(applicant.customer_address ? [`住所　${applicant.customer_address}`] : []),
@@ -363,6 +381,7 @@
           action: "createTourEnrollmentDraftFromForm",
           reservation_id: reservation.reservation_id,
           enrollment_type: kind,
+          ...(kind === "SELF" ? {guest_index: guestIndex} : {}),
           ...applicant,
           payment_method: payment.value,
           plan_code: plan.value,
