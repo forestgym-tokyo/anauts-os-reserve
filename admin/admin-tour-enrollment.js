@@ -163,7 +163,7 @@
                 <div id="tourEnrollCalendar" class="tour-enroll-calendar" role="group" aria-label="スタート日を選択" hidden></div>
                 <span class="tour-enroll-note">27日以降は翌月のスタート日も選べます。</span>
               </div>
-              <label id="tourEnrollBenefitWrap">キャンペーン特典
+              <label id="tourEnrollBenefitWrap"><span id="tourEnrollCampaignName"></span>の特典
                 <select id="tourEnrollBenefit" name="benefit_code"></select>
               </label>
               <div class="tour-enroll-confirmations">
@@ -234,9 +234,14 @@
         !(payment.value === "card" && card.checked || payment.value === "bank" && bank.checked);
     }
 
+    function campaignName() {
+      return rules.campaignPeriod(start.value.slice(0, 7)).title;
+    }
+
     function updateConfirmations() {
       consent.checked = card.checked = bank.checked = false;
       find("BenefitWrap").hidden = !plan.value.startsWith("CP_");
+      find("CampaignName").textContent = campaignName();
       find("CardCheck").hidden = payment.value !== "card";
       find("BankCheck").hidden = payment.value !== "bank";
 
@@ -366,7 +371,7 @@
         `支払方法　${paymentLabels[payment.value]}`,
         `プラン　${plan.selectedOptions[0].text}`,
         `スタート日　${start.value}`,
-        ...(selectedBenefit ? [`キャンペーン特典　${benefit.selectedOptions[0].text}`] : [])
+        ...(selectedBenefit ? [`キャンペーン　${campaignName()}`, `特典　${benefit.selectedOptions[0].text}`] : [])
       ].join("\n");
       if (!window.confirm(summary)) return;
       if (refreshDate()) return;
