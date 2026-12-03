@@ -66,7 +66,7 @@ function inspectCampaignMail(folder, label) {
    `["2026-11", "2026-12"].map(key => {
      const title = globalThis.CampaignCalculationRules.campaignPeriod(key).title;
      const planInfo = {campaign: true, plan: "REGULAR"};
-     const fields = {benefit: "パーソナル無料", start: key + "-01"};
+     const fields = {benefit: "パーソナル無料", start: key === "2026-12" ? key + "-31" : key + "-30"};
      const mail = buildTourCompletionEmail_("Test", "TEST", {title, planInfo, fields});
      const description = mail.match(/■ ご入会プラン\\r?\\n([^\\r\\n]+)/)?.[1];
      return {key, shared_title: title === ${JSON.stringify(namedNovember)} ? "November" :
@@ -77,6 +77,49 @@ function inspectCampaignMail(folder, label) {
   ).runInContext(context, {timeout: 1000});
  } catch (_) { evaluation = 'Unable to evaluate with synthetic data'; }
  notice(JSON.stringify({label, evaluation}));
+}
+async function traceDraftOrigin(adminId, publishedFolder) {
+ const auth = JSON.parse(fs.readFileSync(authFile, 'utf8')).tokens.default;
+ const response = await fetch('https://oauth2.googleapis.com/token', {
+  method: 'POST',
+  body: new URLSearchParams({
+   grant_type: 'refresh_token', client_id: auth.client_id,
+   client_secret: auth.client_secret, refresh_token: auth.refresh_token
+  }),
+  signal: AbortSignal.timeout(15000)
+ });
+ if (!response.ok) fail('Google token refresh failed during the read-only origin audit');
+ const {access_token: token} = await response.json();
+ async function read(url) {
+  const res = await fetch(url, {headers: {Authorization: 'Bearer ' + token}, signal: AbortSignal.timeout(20000)});
+  return res.ok ? await res.json() : {status: res.status};
+ }
+ const scriptApi = 'https://script.googleapis.com/v1';
+ const module = fs.readFileSync(path.join(publishedFolder, '96_TourEnrollmentCompletion.js'), 'utf8');
+ const repository = fs.readFileSync(path.join(root, 'gas/96_TourEnrollmentCompletion.gs'), 'utf8');
+ const masterDefinition = fs.readFileSync(path.join(root, 'gas/70_TourSameDayEnrollment.gs'), 'utf8');
+ const masterId = masterDefinition.match(/TOUR_JOIN_MASTER_SPREADSHEET_ID\s*=\s*"([^"]+)"/)?.[1];
+ async function executionWindow(id) {
+  const params = new URLSearchParams({
+   scriptId: id,
+   'scriptProcessFilter.startTime': '2026-12-03T07:58:00Z',
+   'scriptProcessFilter.endTime': '2026-12-03T08:04:00Z',
+   'scriptProcessFilter.functionName': 'doPost',
+   pageSize: '50'
+  });
+  const history = await read(scriptApi + '/processes:listScriptProcesses?' + params);
+  const nearDraftTime = (history.processes || []).filter(entry => {
+   const started = Date.parse(entry.startTime);
+   const draftTime = Date.parse('2026-12-03T08:00:56Z');
+   return started <= draftTime && draftTime - started < 45000;
+  });
+  return {status: history.status ?? 200, nearby_doPost_count: nearDraftTime.length};
+
+ }
+ const main = await read(scriptApi + '/projects/' + adminId);
+ notice(JSON.stringify({label: 'admin_origin', bound_to_member_master: !!masterId && main.parentId === masterId,
+  completion_module_matches_repository: module.trimEnd() === repository.trimEnd(), executions: await executionWindow(adminId)}));
+
 }
 function currentDeployment(){const entries=json(clasp(['list-deployments']),'deployments');if(!Array.isArray(entries))fail('Unexpected deployment list');const current=entries.find(item=>item.deploymentId===deploymentId);if(!current||!Number.isInteger(current.versionNumber)||current.versionNumber<1)fail('Expected existing versioned TOUR deployment was not found');return current;}
 async function verifyServices(){
@@ -123,6 +166,7 @@ try{
  const activeSource = path.join(path.dirname(active), 'gas');
  inspectCampaignMail(activeSource, 'published_version_' + oldVersion);
  notice('head_matches_publication=' + equal(before, hashes(activeSource)));
+ await traceDraftOrigin(config.scriptId, activeSource);
  const inventory = json(clasp(['list-versions']), 'version inventory');
  const versions = Array.isArray(inventory) ? inventory : inventory.versions;
  if (!Array.isArray(versions)) fail('Unexpected version inventory');
