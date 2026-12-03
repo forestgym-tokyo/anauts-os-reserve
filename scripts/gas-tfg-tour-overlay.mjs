@@ -32,6 +32,28 @@ function patchBetween(original,desired,context=40){
  if(diff.status!==0&&diff.status!==1)throw Error(diff.stderr);
  return diff.stdout;
 }
+
+// Release diffs can leave a live-only edit in the plan line if the repository template did not change.
+function syncEnrollmentMailCampaign(current, desired) {
+ const builder = /^function buildTourCompletionEmail_\([^\n]*\) \{\n[\s\S]*?^\}$/m;
+ const planPrefix = /(^  const planText = selection\.planInfo\.campaign\n    \? )([^\n]+)( \+ selection\.planInfo\.plan \+ "／初期費用0円"\n    : selection\.planInfo\.plan;$)/m;
+ const planLine = /(^■ ご入会プラン\n)([^\n]+)$/m;
+ const currentMail = current.match(builder)?.[0];
+ const desiredMail = desired.match(builder)?.[0];
+ const currentLine = currentMail?.match(planLine)?.[2];
+ const desiredLine = desiredMail?.match(planLine)?.[2];
+ const desiredPrefix = desiredMail?.match(planPrefix)?.[2];
+ const inlinedPlan = /^[^${}\n]+／\$\{selection\.planInfo\.plan\}／初期費用0円$/;
+ if (!currentMail?.match(planPrefix) || !desiredPrefix || !desiredLine ||
+     (currentLine !== desiredLine && !inlinedPlan.test(currentLine ?? ''))) {
+  throw Error('Live source drift or ambiguous patch: 96_TourEnrollmentCompletion.js (campaign mail plan)');
+ }
+ const repaired = currentMail
+  .replace(planPrefix, (_match, before, _prefix, after) => before + desiredPrefix + after)
+  .replace(planLine, (_match, heading) => heading + desiredLine);
+ return current.replace(builder, () => repaired);
+}
+
 try{
  const pending=[];
  for(const file of files){const target=path.join(live,file);if(!fs.existsSync(target))throw Error('Required live file missing: '+file);
@@ -96,7 +118,7 @@ try{
    catch(error){drift=error;}
   }
   if(staged===undefined)throw drift;
-  pending.push([target,staged]);
+  pending.push([target,syncEnrollmentMailCampaign(staged,source)]);
  }
  for(const [target,source] of pending)fs.writeFileSync(target,source);
  console.log(JSON.stringify({status:'patched',files:pending.map(([file])=>path.basename(file))}));
