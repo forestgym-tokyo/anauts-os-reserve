@@ -78,48 +78,50 @@ function inspectCampaignMail(folder, label) {
  } catch (_) { evaluation = 'Unable to evaluate with synthetic data'; }
  notice(JSON.stringify({label, evaluation}));
 }
-async function traceDraftOrigin(adminId, publishedFolder) {
- const auth = JSON.parse(fs.readFileSync(authFile, 'utf8')).tokens.default;
- const response = await fetch('https://oauth2.googleapis.com/token', {
-  method: 'POST',
-  body: new URLSearchParams({
-   grant_type: 'refresh_token', client_id: auth.client_id,
-   client_secret: auth.client_secret, refresh_token: auth.refresh_token
-  }),
-  signal: AbortSignal.timeout(15000)
+function verifyPublishedDecemberEnrollment(publishedFolder) {
+ const tree = path.join(scratch, 'published-enrollment');
+ const files = fs.readdirSync(publishedFolder).filter(name => /\.js$/.test(name));
+ const planModules = files.filter(name => /^70_/.test(name) &&
+   fs.readFileSync(path.join(publishedFolder, name), 'utf8').includes('function getTourJoinPlanInfo_('));
+ if (planModules.length !== 1) fail('Could not isolate the published enrollment plan module');
+ for (const [name, file] of [
+  ['96_CampaignCalculationRules.js', 'admin/campaign-calculation-rules.js'],
+  ['46_TourQuestionnairePrint.js', 'gas/46_TourQuestionnairePrint.js'],
+  [planModules[0], 'gas/70_TourSameDayEnrollment.gs'],
+  ['96_TourEnrollmentCompletion.js', 'gas/96_TourEnrollmentCompletion.gs']
+ ]) {
+  const target = path.join(tree, file);
+  fs.mkdirSync(path.dirname(target), {recursive: true, mode: 0o700});
+  fs.copyFileSync(path.join(publishedFolder, name), target);
+ }
+ const tests = fs.readFileSync(path.join(root, 'tests/tour-calculation-draft.test.js'), 'utf8');
+ const fixture = tests.slice(0, tests.indexOf('\ntest('));
+ if (!fixture.includes('function fixture(')) fail('Enrollment test fixture is unavailable');
+ const testPath = path.join(tree, 'tests/december.cjs');
+ fs.mkdirSync(path.dirname(testPath), {recursive: true, mode: 0o700});
+ fs.writeFileSync(testPath, fixture + `
+test("published December 31 enrollment creates the same campaign name in its draft and PDF", () => {
+ const {reservation, drafts, layout, request, create} = fixture("2026-12-03");
+ const body = {...request({payment: "card", start: "2026-12-31", plan: "キャンペーンレギュラー"}),
+  enrollment_type: "SELF", guest_index: 1,
+  customer_name: reservation.customer_name, customer_email: reservation.customer_email,
+  customer_phone: "00000000000"};
+ assert.equal(body.first_month_fee, 159);
+ assert.equal(create(body, true).status, "draft");
+ const title = "2026年末感謝プラスキャンペーン";
+ assert.ok(drafts[0].body.includes("■ ご入会プラン\\n" + title + "／REGULAR／初期費用0円"));
+ assert.equal(layout["B1:G38"].setValues[0][7][0], title);
+});
+`);
+ const result = spawnSync(process.execPath, ['--test', testPath], {
+  cwd: tree, encoding: 'utf8', timeout: 10000, env: {PATH: process.env.PATH}
  });
- if (!response.ok) fail('Google token refresh failed during the read-only origin audit');
- const {access_token: token} = await response.json();
- async function read(url) {
-  const res = await fetch(url, {headers: {Authorization: 'Bearer ' + token}, signal: AbortSignal.timeout(20000)});
-  return res.ok ? await res.json() : {status: res.status};
+ if (result.status !== 0) {
+  const diagnostics = String(result.stdout || '').split('\n').find(line => /^#\s+(?:error:|name:)/.test(line));
+  fail('Published December enrollment test failed' + (diagnostics && !/[\[\]@]/.test(diagnostics)
+   ? ' at the synthetic fixture' : ''));
  }
- const scriptApi = 'https://script.googleapis.com/v1';
- const module = fs.readFileSync(path.join(publishedFolder, '96_TourEnrollmentCompletion.js'), 'utf8');
- const repository = fs.readFileSync(path.join(root, 'gas/96_TourEnrollmentCompletion.gs'), 'utf8');
- const masterDefinition = fs.readFileSync(path.join(root, 'gas/70_TourSameDayEnrollment.gs'), 'utf8');
- const masterId = masterDefinition.match(/TOUR_JOIN_MASTER_SPREADSHEET_ID\s*=\s*"([^"]+)"/)?.[1];
- async function executionWindow(id) {
-  const params = new URLSearchParams({
-   scriptId: id,
-   'scriptProcessFilter.startTime': '2026-12-03T07:58:00Z',
-   'scriptProcessFilter.endTime': '2026-12-03T08:04:00Z',
-   'scriptProcessFilter.functionName': 'doPost',
-   pageSize: '50'
-  });
-  const history = await read(scriptApi + '/processes:listScriptProcesses?' + params);
-  const nearDraftTime = (history.processes || []).filter(entry => {
-   const started = Date.parse(entry.startTime);
-   const draftTime = Date.parse('2026-12-03T08:00:56Z');
-   return started <= draftTime && draftTime - started < 45000;
-  });
-  return {status: history.status ?? 200, nearby_doPost_count: nearDraftTime.length};
-
- }
- const main = await read(scriptApi + '/projects/' + adminId);
- notice(JSON.stringify({label: 'admin_origin', bound_to_member_master: !!masterId && main.parentId === masterId,
-  completion_module_matches_repository: module.trimEnd() === repository.trimEnd(), executions: await executionWindow(adminId)}));
-
+ notice('published_dec31_enrollment_test=pass; verified_campaign_in=Gmail_draft,calculation_PDF');
 }
 function currentDeployment(){const entries=json(clasp(['list-deployments']),'deployments');if(!Array.isArray(entries))fail('Unexpected deployment list');const current=entries.find(item=>item.deploymentId===deploymentId);if(!current||!Number.isInteger(current.versionNumber)||current.versionNumber<1)fail('Expected existing versioned TOUR deployment was not found');return current;}
 async function verifyServices(){
@@ -166,7 +168,7 @@ try{
  const activeSource = path.join(path.dirname(active), 'gas');
  inspectCampaignMail(activeSource, 'published_version_' + oldVersion);
  notice('head_matches_publication=' + equal(before, hashes(activeSource)));
- await traceDraftOrigin(config.scriptId, activeSource);
+ verifyPublishedDecemberEnrollment(activeSource);
  const inventory = json(clasp(['list-versions']), 'version inventory');
  const versions = Array.isArray(inventory) ? inventory : inventory.versions;
  if (!Array.isArray(versions)) fail('Unexpected version inventory');
