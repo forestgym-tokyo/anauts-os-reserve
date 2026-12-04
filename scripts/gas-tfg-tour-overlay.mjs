@@ -10,6 +10,7 @@ const base='410406868548308d7e9745cd9f45689aa296f967';
 const deployed='81993fb927b368bae8c496b7616364b27d2c27a4';
 const calculationDraftRelease='f29aa07a4c5c869fabc9e1d3af8926f7a93b0424';
 const enrollmentFormRelease='8ab107d12a49f4579fe32b76a531e35a85d080af';
+const enrollmentEmailRelease='85bb627e62d68b04994d4f975620ed5ddb5f1308';
 const enrollmentPdfRelease='370fa03ebcf291d552f9988b73f9175470823739';
 const live=path.resolve(process.argv[2]||'.gas-live');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'tfg-tour-overlay-'));
@@ -91,7 +92,7 @@ try{
    return applyHunks(current,patchBetween(prior,source,5),name);
   };
   let staged, drift;
-  for(const ref of [enrollmentPdfRelease,enrollmentFormRelease,calculationDraftRelease]){
+  for(const ref of [enrollmentEmailRelease,enrollmentPdfRelease,enrollmentFormRelease,calculationDraftRelease]){
    try{staged=patchCompletion(ref);break;}
    catch(error){drift=error;}
   }
