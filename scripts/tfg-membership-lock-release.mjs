@@ -151,17 +151,20 @@ export async function prepareTfgNumberLockRelease(authFile, adminProject, adminV
     const active = (await script('/' + adminProject + '/deployments', 'inspect active admin versions')).deployments || [];
     const deployed = new Set(active.map(item => item.deploymentConfig.versionNumber));
     const inventory = versions.sort((a, b) => a.versionNumber - b.versionNumber);
-    const pairs = inventory.flatMap((version, index) => {
-      if (index === 0 || deployed.has(version.versionNumber) || version.versionNumber >= adminVersion ||
-          !/\b(before|backup)\b/i.test(version.description || '')) return [];
-      return [[version.versionNumber, inventory[index - 1].versionNumber]];
-    }).reverse().slice(0, 6);
-    for (const [candidate, retained] of pairs) {
-      const snapshots = await Promise.all([candidate, retained].map(number =>
-        script('/' + adminProject + '/content?versionNumber=' + number, 'verify identical historical versions')));
-      if (fingerprint(snapshots[0].files) === fingerprint(snapshots[1].files)) {
-        notice('unused_duplicate_version=' + candidate + '; retained_identical_version=' + retained);
-      }
+    const recent = inventory.slice(-40);
+    const hashes = new Map();
+    for (let i = 0; i < recent.length; i += 5) {
+      await Promise.all(recent.slice(i, i + 5).map(async version => {
+        const snapshot = await script('/' + adminProject + '/content?versionNumber=' + version.versionNumber,
+          'read historical version for comparison');
+        hashes.set(version.versionNumber, fingerprint(snapshot.files));
+      }));
+    }
+    for (const {versionNumber} of recent) {
+      if (versionNumber >= adminVersion - 1 || deployed.has(versionNumber)) continue;
+      const retained = recent.find(version => version.versionNumber > versionNumber &&
+        hashes.get(version.versionNumber) === hashes.get(versionNumber));
+      if (retained) notice('unused_duplicate_version=' + versionNumber + '; retained_identical_version=' + retained.versionNumber);
     }
     throw new Error('Existing admin Apps Script reached the 200-version limit before any change');
   }
