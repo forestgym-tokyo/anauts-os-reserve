@@ -141,7 +141,7 @@ test("最小の空き番号でマスターを登録し、同じ予約の下書�
   assert.equal(drafts[0].subject, "【The Forest Gym】ご入会手続き完了のお知らせ");
   assert.match(drafts[0].body, /このたびはWEBにてご入会いただき/);
   assert.match(drafts[0].body, /公式LINEのご登録について/);
-  assert.doesNotMatch(drafts[0].body, /本日中にAkerun|会則について/);
+  assert.doesNotMatch(drafts[0].body, /本日中にAkerun|スタート日より入退室|会則について/);
   assert.match(drafts[0].body, /会員ID\nNGT000012/);
   assert.equal(drafts[0].options.attachments[0].name, "計算書／テスト会員さま.pdf");
   const pdfRows = layout["B1:G38"].setValues[0];
@@ -235,7 +235,7 @@ test("2名見学の本人②と本人①をそれぞれのマスター行とPDF�
   assert.equal(create(applicant2, true).member_id, "FWD000012");
   assert.equal(drafts[0].to, second.email);
   assert.match(drafts[0].body, /このたびはご入会いただき、誠にありがとうございます。/);
-  assert.match(drafts[0].body, /本日中にAkerunのURLが送られます。/);
+  assert.match(drafts[0].body, /本日中にAkerunのURLが送られます。\nメール本文に記載の通りダウンロード頂くとスタート日より入退室が可能です。/);
   assert.ok(drafts[0].body.includes("https://www.theforestgym.com/_files/ugd/526cde_1a9b23631b2b4b07aa604a62da923dee.pdf"));
   assert.doesNotMatch(drafts[0].body, /WEBにて|公式LINE|lin\.ee|21時以降/);
   assert.equal(drafts[0].options.attachments[0].name, "計算書／見学　二人目さま.pdf");

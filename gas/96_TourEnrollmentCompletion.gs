@@ -340,7 +340,8 @@ function buildTourCompletionEmail_(name, memberId, selection, fromForm = false) 
 
   const accessInstructions = fromForm
     ? `■ 会員証（入退室キー）について
-本日中にAkerunのURLが送られます。`
+本日中にAkerunのURLが送られます。
+メール本文に記載の通りダウンロード頂くとスタート日より入退室が可能です。`
     : `■ 公式LINEのご登録について（必須）
 以下URLよりThe Forest Gymの公式LINEをお友だち追加のうえ、
 トークで上記の会員ID（${memberId}）の送信をお願いいたします。
