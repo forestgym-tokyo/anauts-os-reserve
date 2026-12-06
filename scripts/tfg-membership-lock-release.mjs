@@ -147,11 +147,11 @@ export async function prepareTfgNumberLockRelease(authFile, adminProject, adminV
     pageToken = page.nextPageToken;
   } while (pageToken);
   notice('admin_version_count=' + versions.length + '; rollback_version=' + adminVersion);
-  if (versions.length >= 200) {
+  {
     const active = (await script('/' + adminProject + '/deployments', 'inspect active admin versions')).deployments || [];
     const deployed = new Set(active.map(item => item.deploymentConfig.versionNumber));
     const inventory = versions.sort((a, b) => a.versionNumber - b.versionNumber);
-    const recent = inventory.slice(-40);
+    const recent = inventory;
     const hashes = new Map();
     for (let i = 0; i < recent.length; i += 5) {
       await Promise.all(recent.slice(i, i + 5).map(async version => {
@@ -160,13 +160,19 @@ export async function prepareTfgNumberLockRelease(authFile, adminProject, adminV
         hashes.set(version.versionNumber, fingerprint(snapshot.files));
       }));
     }
+    let candidates = 0;
     for (const {versionNumber} of recent) {
+      if (candidates === 20) break;
       if (versionNumber >= adminVersion - 1 || deployed.has(versionNumber)) continue;
-      const retained = recent.find(version => version.versionNumber > versionNumber &&
+      const retained = recent.findLast(version => version.versionNumber > versionNumber &&
         hashes.get(version.versionNumber) === hashes.get(versionNumber));
-      if (retained) notice('unused_duplicate_version=' + versionNumber + '; retained_identical_version=' + retained.versionNumber);
+      if (retained) {
+        candidates++;
+        notice('unused_duplicate_version=' + versionNumber + '; retained_identical_version=' + retained.versionNumber);
+      }
     }
-    throw new Error('Existing admin Apps Script reached the 200-version limit before any change');
+    notice('duplicate_candidates=' + candidates);
+    if (versions.length >= 200) throw new Error('Existing admin Apps Script reached the 200-version limit before any change');
   }
   const existing = findLibrary(legacy.files);
   const adminLibrary = findLibrary(admin.files);
