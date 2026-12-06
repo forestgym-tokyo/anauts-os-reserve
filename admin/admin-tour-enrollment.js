@@ -372,12 +372,10 @@
       if (refreshDate()) return;
 
       busy = true;
-      const previousTitle = document.title;
-      document.title = `登録中… | ${previousTitle}`;
       fieldset.disabled = submit.disabled = closeButton.disabled = true;
-      submit.textContent = "登録中…";
+      submit.textContent = "登録・下書き作成中…";
       setCalendarOpen(false);
-      message.textContent = "会員情報を登録し、Gmailの下書きを作成しています。";
+      message.textContent = "";
       try {
         const response = await apiPost({
           action: "createTourEnrollmentDraftFromForm",
@@ -408,7 +406,6 @@
         message.textContent = error.message || "入会手続きに失敗しました。";
         submit.textContent = "送信";
       } finally {
-        document.title = previousTitle;
         busy = false;
         closeButton.disabled = false;
         if (completed) submit.disabled = false;
