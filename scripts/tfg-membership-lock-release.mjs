@@ -150,25 +150,27 @@ export async function prepareTfgNumberLockRelease(authFile, adminProject, adminV
   {
     const active = (await script('/' + adminProject + '/deployments', 'inspect active admin versions')).deployments || [];
     const deployed = new Set(active.map(item => item.deploymentConfig.versionNumber));
-    const inventory = versions.sort((a, b) => a.versionNumber - b.versionNumber);
-    const recent = inventory;
-    const hashes = new Map();
-    for (let i = 0; i < recent.length; i += 5) {
-      await Promise.all(recent.slice(i, i + 5).map(async version => {
-        const snapshot = await script('/' + adminProject + '/content?versionNumber=' + version.versionNumber,
-          'read historical version for comparison');
-        hashes.set(version.versionNumber, fingerprint(snapshot.files));
-      }));
-    }
+    const inventory = versions.sort((a, b) => b.versionNumber - a.versionNumber);
+    const retainedByFingerprint = new Map();
     let candidates = 0;
-    for (const {versionNumber} of recent) {
+    for (const {versionNumber} of inventory) {
       if (candidates === 20) break;
-      if (versionNumber >= adminVersion - 1 || deployed.has(versionNumber)) continue;
-      const retained = recent.findLast(version => version.versionNumber > versionNumber &&
-        hashes.get(version.versionNumber) === hashes.get(versionNumber));
-      if (retained) {
+      let snapshot;
+      for (let attempt = 0; !snapshot; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, attempt ? 62000 : 1100));
+        try {
+          snapshot = await script('/' + adminProject + '/content?versionNumber=' + versionNumber,
+            'read historical version for comparison');
+        } catch (error) {
+          if (attempt >= 2 || !String(error.message).endsWith('HTTP 429')) throw error;
+        }
+      }
+      const hash = fingerprint(snapshot.files);
+      const retained = retainedByFingerprint.get(hash);
+      if (!retained) retainedByFingerprint.set(hash, versionNumber);
+      if (retained && versionNumber < adminVersion - 1 && !deployed.has(versionNumber)) {
         candidates++;
-        notice('unused_duplicate_version=' + versionNumber + '; retained_identical_version=' + retained.versionNumber);
+        notice('unused_duplicate_version=' + versionNumber + '; retained_identical_version=' + retained);
       }
     }
     notice('duplicate_candidates=' + candidates);
