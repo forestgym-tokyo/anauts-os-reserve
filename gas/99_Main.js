@@ -674,9 +674,18 @@ function doPost(e) {
        * 見学同時入会
        * =====================================================
        */
+      case "getTfgStripeEnrollmentAvailability":
+      case "prepareTfgStripeEnrollment":
+      case "checkTfgStripeEnrollment":
+        requireNonRestrictedAdminFeature_(body, ["ADMIN", "MANAGER", "STAFF"]);
+        return tfgStripeSandboxRequest_(action, body);
+
       case "createTourEnrollmentDraftFromForm":
       case "createTourEnrollmentCalculationDraft": {
         const tourEnrollmentAuth = requireNonRestrictedAdminFeature_(body, ["ADMIN", "MANAGER", "STAFF"]);
+        if (body.payment_method === "card" && tfgStripeSandboxEnabled_()) {
+          throw new Error("テスト環境のカード入会はStripeテストカード登録からお試しください。");
+        }
         const fromForm = action === "createTourEnrollmentDraftFromForm";
         return withTfgMemberNumberLock_(() => createTourEnrollmentCalculationDraft(body, tourEnrollmentAuth, fromForm));
       }
@@ -690,6 +699,7 @@ function doPost(e) {
             "STAFF"
           ]
         );
+        if (tfgStripeSandboxEnabled_()) throw new Error("Stripeテストカード登録からお試しください。");
         return withTfgMemberNumberLock_(() => createTourSameDayEnrollment(body));
       case "updateTourCustomerAddress":
         requireNonRestrictedAdminFeature_(
