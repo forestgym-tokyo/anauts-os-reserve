@@ -41,7 +41,7 @@ function createTourEnrollmentCalculationDraft(body, auth, fromForm = false) {
     file = DriveApp.createFile(pdf);
     draft = GmailApp.createDraft(
       visitor.customerEmail, TOUR_COMPLETION_SUBJECT,
-      buildTourCompletionEmail_(visitor.customerName, memberId, selection),
+      buildTourCompletionEmail_(visitor.customerName, memberId, selection, fromForm),
       {name: "The Forest Gym", attachments: [pdf]}
     );
 
@@ -329,7 +329,7 @@ function tourCompletionResult_(visitor, entry, alreadyCreated = false) {
   };
 }
 
-function buildTourCompletionEmail_(name, memberId, selection) {
+function buildTourCompletionEmail_(name, memberId, selection, fromForm = false) {
   const planText = selection.planInfo.campaign
     ? selection.title + "／" + selection.planInfo.plan + "／初期費用0円"
     : selection.planInfo.plan;
@@ -338,9 +338,34 @@ function buildTourCompletionEmail_(name, memberId, selection) {
       (selection.fields.benefit === "パーソナル無料" ? "無料パーソナル60分" : selection.benefit)
     : "";
 
+  const accessInstructions = fromForm
+    ? `■ 会員証（入退室キー）について
+本日中にAkerunのURLが送られます。
+メール本文に記載の通りダウンロード頂くとスタート日より入退室が可能です。`
+    : `■ 公式LINEのご登録について（必須）
+以下URLよりThe Forest Gymの公式LINEをお友だち追加のうえ、
+トークで上記の会員ID（${memberId}）の送信をお願いいたします。
+
+▶ 公式LINE
+https://lin.ee/ZW4ll3d
+
+━━━━━━━━━━━━━━━━━━━
+
+■ 会員証（入退室キー）について
+公式LINEをお友達追加後、トークで会員IDをご送信いただきますと
+「Akerun」より入退室キー（デジタル会員証）ダウンロード用のご案内メールが送信されます。
+（21時以降の場合、メールの送信が翌日になることもございます）`;
+  const rulesSection = fromForm ? `
+━━━━━━━━━━━━━━━━━━━
+
+■ 会則について
+The Forest Gymの会則は、以下のURLからご確認いただけます。
+https://www.theforestgym.com/_files/ugd/526cde_1a9b23631b2b4b07aa604a62da923dee.pdf
+` : "";
+
   return `${name}さま
 
-このたびはWEBにてご入会いただき、誠にありがとうございます。
+このたびは${fromForm ? "" : "WEBにて"}ご入会いただき、誠にありがとうございます。
 計算書のご送付、ご入会に関するご案内及び会員番号（ID）をお知らせいたします。
 
 ━━━━━━━━━━━━━━━━━━━
@@ -356,19 +381,7 @@ ${benefit}
 
 ━━━━━━━━━━━━━━━━━━━
 
-■ 公式LINEのご登録について（必須）
-以下URLよりThe Forest Gymの公式LINEをお友だち追加のうえ、
-トークで上記の会員ID（${memberId}）の送信をお願いいたします。
-
-▶ 公式LINE
-https://lin.ee/ZW4ll3d
-
-━━━━━━━━━━━━━━━━━━━
-
-■ 会員証（入退室キー）について
-公式LINEをお友達追加後、トークで会員IDをご送信いただきますと
-「Akerun」より入退室キー（デジタル会員証）ダウンロード用のご案内メールが送信されます。
-（21時以降の場合、メールの送信が翌日になることもございます）
+${accessInstructions}
 
 メール送信元：「Akerun」
 ダウンロードURLの有効期限：24時間
@@ -382,7 +395,7 @@ https://lin.ee/ZW4ll3d
 
 ▶ 手続予約
 https://forestgym-tokyo.github.io/anauts-os-reserve/procedure/
-
+${rulesSection}
 ━━━━━━━━━━━━━━━━━━━
 
 ご不明点がございましたら、いつでもお気軽にお問い合わせください。
