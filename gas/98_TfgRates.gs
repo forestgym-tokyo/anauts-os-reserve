@@ -59,7 +59,7 @@ function tfgRateSave(input) {
 }
 
 function tfgRateMenu_() {
-  SpreadsheetApp.getUi().createMenu('TFG 決済').addItem('料金改定','showTfgRates').addToUi();
+  SpreadsheetApp.getUi().createMenu('TFG 決済').addItem('料金改定','showTfgRates').addItem('移行前チェック','showTfgMigration').addToUi();
 }
 
 function showTfgRates() {

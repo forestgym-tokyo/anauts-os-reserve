@@ -42,7 +42,9 @@ function stripeTfgActive_(s, p) {
   if (columns.includes(-1)) return false;
   const [number,email,status] = columns;
   const matches = rows.filter(row => stripeTfgNumber_(row[number]) === id);
-  return matches.length === 1 && matches[0][status].trim() === 'ACT' &&
+  if (matches.length !== 1) return false;
+  if (labels.some((label,i)=>label==='支払方法' && /口座振替|口振/.test(matches[0][i]))) return false;
+  return matches[0][status].trim() === 'ACT' &&
     matches[0][email].trim().toLowerCase() === s.email.toLowerCase();
 }
 

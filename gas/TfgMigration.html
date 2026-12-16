@@ -1,0 +1,42 @@
+<!doctype html><html lang="ja"><meta charset="utf-8">
+<style>
+body{font:14px/1.6 system-ui;color:#173446;margin:18px}fieldset{border:1px solid #cad8df;margin:12px 0;padding:12px}legend{font-weight:bold}
+input,select,button{padding:7px;border-radius:5px;border:1px solid #b2c7d0}input[type=text]{width:120px}label{display:inline-grid;margin:4px}button{background:#006d60;color:white;padding:9px 20px}td{border-bottom:1px solid #ddd;padding:5px 12px}table{width:100%}p{background:#eef7f6;padding:10px}
+</style>
+<p>照合のみ。口座振替は月額パンダで継続します。必要な列だけを含むCSVを指定してください。データは照合用の非公開 Apps Script に送信します。</p>
+<form>
+文字コード <select id="encoding"><option>UTF-8</option><option>Shift_JIS</option></select>　下の列名はCSVの見出しに合わせて変更できます。
+<fieldset id="members"><legend>会員情報</legend><input type="file" required accept=".csv"><br></fieldset>
+<fieldset id="history"><legend>決済履歴</legend><input type="file" required accept=".csv"><br></fieldset>
+<button>事前照合する</button>
+</form>
+<p id="summary" role="status">請求・通知・契約変更は実行しません。</p><table></table>
+<script>
+const $=s=>document.querySelector(s);
+const labels={members:['会員番号','メールアドレス','支払方法'],history:['会員番号','決済ID','決済日','金額','決済結果']};
+for(const [id,cols] of Object.entries(labels))for(const col of cols){
+ const label=document.createElement('label'),input=document.createElement('input');
+ label.textContent=col;input.type='text';input.value=col;input.required=true;
+ label.append(input);$('#'+id).append(label);
+}
+function done(msg){$('button').disabled=false;$('#summary').textContent=msg}
+function render({result,unmatched}){
+ const counts=['カード移行候補','口座振替を維持','要確認'].map(k=>k+' '+result.filter(r=>r[1]===k).length+'件');
+ done(counts.join('　')+'　会員未照合の決済 '+unmatched+'件');
+ for(const row of [['会員番号','判定','確認事項'],...result]){
+ const tr=$('table').insertRow();for(const value of row)tr.insertCell().textContent=value;
+ }
+}
+$('form').onsubmit=async e=>{
+ e.preventDefault();$('button').disabled=true;$('table').replaceChildren();$('#summary').textContent='照合中…';
+ try{
+ const data={};
+ for(const id of Object.keys(labels)){
+ const file=$('#'+id+' input').files[0];
+ data[id]=new TextDecoder($('#encoding').value,{fatal:true}).decode(await file.arrayBuffer());
+ data[id==='members'?'memberCols':'historyCols']=Array.from(document.querySelectorAll('#'+id+' input[type=text]'),i=>i.value.trim());
+ }
+ google.script.run.withSuccessHandler(render).withFailureHandler(e=>done(e.message)).tfgMigrationPreview(data);
+ }catch(e){done('CSVの文字コードとファイルを確認してください')}
+};
+</script></html>
