@@ -10,8 +10,10 @@ function tfgRateContext_() {
 }
 
 function tfgRateList_(p) {
+  const log=JSON.parse(p.getProperty('TFG_RATE_HISTORY')||'[]');
+  const cancelled=new Set(log.filter(r=>r.cancel).map(r=>r.cancel));
   return [{date:'0001-01-01',values:[4950,5940,7480,550],reason:'初期設定'},
-    ...JSON.parse(p.getProperty('TFG_RATE_HISTORY') || '[]')];
+    ...log.filter(r=>!r.cancel && !cancelled.has(r.at))];
 }
 
 function tfgRateOn_(list,date) {
@@ -30,7 +32,11 @@ function tfgValidateRate_(input,list,today) {
       values[0]>values[2] || values[1]>values[2]) throw Error('金額または割引額を確認してください');
   if (last.values.every((v,i)=>values[i]===v)) throw Error('料金が変更されていません');
   if (typeof reason!=='string' || !reason.trim() || reason.length>100) throw Error('変更理由を100文字以内で入力してください');
-  return {date,values,reason:reason.trim()};
+  const scope=input.scope||'new';
+  if (!['new','all'].includes(scope)) throw Error('対象が不正です');
+  if (scope==='all' && (!date.endsWith('-01') || tfgNoticeDate_(date)<=today))
+    throw Error('全会員は月初を指定してください。前月20日以降は予約できません');
+  return {date,values,reason:reason.trim(),scope};
 }
 
 function tfgRateRead() {
@@ -45,9 +51,9 @@ function tfgRateSave(input) {
     const {p,user,today}=tfgRateContext_();
     const list=tfgRateList_(p);
     const row=tfgValidateRate_(input,list,today);
-    const history=JSON.stringify([...list.slice(1),{...row,user,at:new Date().toISOString()}]);
-    if (Utilities.newBlob(history).getBytes().length>9000) throw Error('料金履歴の保管容量を確認してください');
-    p.setProperty('TFG_RATE_HISTORY',history);
+    if (row.scope==='all' && (input.confirmed!==true || tfgRatePreview(input).token!==input.token))
+      throw Error('対象者が変わりました。再確認してください');
+    tfgAppendRate_(p,{...row,user,at:new Date().toISOString()});
     return tfgRateRead();
   } finally { lock.releaseLock(); }
 }
@@ -60,4 +66,102 @@ function showTfgRates() {
   tfgRateContext_();
   SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutputFromFile('TfgRates')
     .setWidth(850).setHeight(670),'TFG ｜ 料金管理');
+}
+
+function tfgFirstDebit_(date) {
+  const [y,m]=date.split('-').map(Number);
+  return new Date(Date.UTC(y,m-2,27)).toISOString().slice(0,10);
+}
+
+function tfgRevision_(list,s) {
+  if (s.plan!=='キャンペーンレギュラー' || !s.contractDate || s.anchor!==27) return null;
+  return list.filter(r=>r.scope==='all' && r.date>s.contractDate &&
+    tfgFirstDebit_(r.date)<=s.due).slice(-1)[0] || null;
+}
+
+function tfgImpact_(rows,revision,list) {
+  const members=[];
+  let delta=0, excluded=0, review=0;
+  const debit=tfgFirstDebit_(revision.date);
+  for (const row of rows.slice(1)) {
+    if (row[4]==='STOP'||row[5]==='stopped') continue;
+    const s=JSON.parse(row[6]||'null');
+    if (!s || !s.plan || !s.contractDate) {excluded++;continue;}
+    if (!tfgRevision_([revision],{...s,due:debit})) continue;
+    const old=tfgRevision_(list,{...s,due:debit});
+    const before=old?old.values[0]:s.amount;
+    const after=revision.values[0];
+    const uncertain=s.due>debit || !s.rateReview || s.rateReview<=debit ||
+      row[5]!=='active' || !!row[7];
+    if (uncertain) review++;
+    else delta+=after-before;
+    members.push([String(s.member),before,after,uncertain?'要確認':'初年度']);
+  }
+  return {members,delta,excluded,review,debit};
+}
+
+function tfgRatePreview(input) {
+  const {p,today}=tfgRateContext_();
+  const list=tfgRateList_(p);
+  const revision=tfgValidateRate_(input,list,today);
+  if (revision.scope!=='all') return null;
+  const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName('StripeContracts');
+  const result=tfgImpact_(sheet.getDataRange().getValues(),revision,list);
+  result.token=Utilities.base64EncodeWebSafe(Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,JSON.stringify([revision,result])));
+  return result;
+}
+
+function tfgCancelRate(date,version,expectedAt) {
+  const lock=LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const {p,today,user}=tfgRateContext_();
+    const list=tfgRateList_(p),last=list[list.length-1];
+    if (list.length!==version || last.date!==date || last.at!==expectedAt ||
+        (last.scope==='all'?tfgNoticeDate_(date):date)<=today) throw Error('取消期限切れまたは更新済みです');
+    tfgAppendRate_(p,{cancel:last.at,user,at:new Date().toISOString()});
+    return tfgRateRead();
+  } finally {lock.releaseLock();}
+}
+
+function tfgAppendRate_(p,row) {
+  const log=JSON.parse(p.getProperty('TFG_RATE_HISTORY')||'[]');
+  const history=JSON.stringify([...log,row]);
+  if (Utilities.newBlob(history).getBytes().length>9000) throw Error('料金履歴の保管容量を確認してください');
+  p.setProperty('TFG_RATE_HISTORY',history);
+}
+
+function tfgNoticeDate_(date) {
+  return new Date(Date.parse(tfgFirstDebit_(date))-7*86400000).toISOString().slice(0,10);
+}
+
+// Collect new terms separately. Never change an in-flight PaymentIntent.
+function tfgPrepareRevision_(s,list,today,api,notify) {
+  if (s.intent || s.stop || !s.method || !s.rateReview || s.due>=s.rateReview) return '';
+  const rate=tfgRevision_(list,s);
+  if (!rate || rate.values[0]===s.amount) return '';
+  if (today<tfgNoticeDate_(rate.date)) return 'active';
+  if (today>s.due) return 'review';
+  if (!s.revision || s.revision.at!==rate.at) {
+    s.revision={at:rate.at,id:s.id+'-rate-'+rate.at,customer:s.customer,email:s.email,
+      amount:rate.values[0],due:s.due,anchor:s.anchor,returnUrl:s.returnUrl};
+  }
+  const pending=s.revision;
+  if (!pending.method) {
+    const status=stripeStep_(pending,today,api,(email,subject,body)=>
+      notify(email,'【TFG】月会費改定のご確認',rate.date+' 利用分から月額'+s.amount+
+        '円を'+pending.amount+'円に変更します。リンクから新料金への同意とカード登録をお願いします。\n'+body));
+    if (status==='expired'||status==='review') return 'review';
+    if (!pending.method) return 'rateConsent';
+  }
+  if (today<s.due) return 'rateReady';
+  for (const receipt of s.receipts) {
+    if (receipt.amount == null) receipt.amount=s.amount;
+  }
+  s.priorTerms=s.priorTerms||[];
+  s.priorTerms.push({amount:s.amount,session:s.session,terms:s.terms,checked:s.consentChecked});
+  for (const field of ['amount','method','terms','session','consentChecked','retryDays']) s[field]=pending[field];
+  delete s.revision;
+  return '';
 }

@@ -163,3 +163,42 @@ test('future TFG rates reject stale revisions and mismatched enrollment fees',()
   context.SpreadsheetApp={openById:()=>({getSheetByName:()=>({getDataRange:()=>({getDisplayValues:()=>rows})})})};
   assert.throws(()=>context.stripeTourOffer_(1,p),/rate mismatch/);
 });
+
+const allRate={date:'2028-04-01',scope:'all',values:[5280,6270,7480,550],at:'rev1',reason:'改定',version:1};
+const regular=()=>({...contract(),due:'2028-03-27',anchor:27,member:'000001',plan:'キャンペーンレギュラー',contractDate:'2027-12-01',rateReview:'2028-12-27',amount:4950});
+test('scope, prepayment boundary, and notice cutoff',()=>{
+  const s=regular();
+  assert.equal(context.tfgFirstDebit_('2028-01-01'),'2027-12-27');
+  assert.equal(context.tfgRevision_([{...allRate,scope:'new'}],s),null);
+  assert.equal(context.tfgRevision_([allRate],{...s,due:'2028-02-27'}),null);
+  assert.equal(context.tfgRevision_([allRate],s),allRate);
+  const list=[{date:'2020-01-01',values:[4950,5940,7480,550]}];
+  assert.throws(()=>context.tfgValidateRate_(allRate,list,'2028-03-20'));
+  assert.equal(context.tfgValidateRate_(allRate,list,'2028-03-19').scope,'all');
+});
+test('revised amount only after Checkout consent and on due date',()=>{
+ const s=regular(),calls=[];
+ const run=(day,api)=>context.tfgPrepareRevision_(s,[allRate],'2028-03-'+day,api,(...args)=>calls.push(args));
+ assert.equal(run(19,assert.fail),'active');
+ assert.equal(run(20,()=>({id:'new',url:'test'})),'rateConsent');
+ assert.equal(run(20,()=>({status:'open'})),'rateConsent');
+ assert.equal(calls.length,1);
+ assert.equal(s.amount,4950);
+ assert.equal(run(21,()=>({status:'complete',customer:'cus',consent:{terms_of_service:'accepted'},
+   setup_intent:{customer:'cus',status:'succeeded',usage:'off_session',payment_method:'pm2'}})),'rateReady');
+ assert.equal(s.amount,4950);
+ assert.equal(run(27,assert.fail),'');
+ assert.equal(s.amount,5280);
+ assert.equal(s.priorTerms[0].amount,4950);
+ assert.equal(s.method,'pm2');
+});
+test('impact separates holds and unidentified contracts, preserves historic totals',()=>{
+ const s=regular();
+ const rows=[[],[,,,,,'active',JSON.stringify(s)],[,,,,,'hold',JSON.stringify({...s,member:'2'})],[,,,,,'active','{}']];
+ const result=context.tfgImpact_(rows,allRate,[]);
+ assert.equal(result.delta,330);
+ assert.equal(result.review,1);
+ assert.equal(result.excluded,1);
+ s.receipts=[{amount:4950,date:'2028-02-27'}];s.amount=5280;
+ assert.equal(context.stripeReport_([[],[,,,,,'active',JSON.stringify(s)]],'2028-02')[1][2],4950);
+});

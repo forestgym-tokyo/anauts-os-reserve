@@ -111,7 +111,7 @@ function stripeTourOffer_(member, p) {
         tfgRateOn_(tfgRateList_(p),offer.contractDate).values[0] !== offer.amount)
       throw Error("TFG rate mismatch");
   }
-  return {email:row[email],amount:offer.amount,due:offer.due,review:offer.review};
+  return {plan:offer.plan,contractDate:offer.contractDate,email:row[email],amount:offer.amount,due:offer.due,review:offer.review};
 }
 
 function stripeStep_(s, today, api, notify) {
@@ -169,7 +169,7 @@ function stripeStep_(s, today, api, notify) {
   if (pi.customer !== s.customer || pi.amount !== s.amount || pi.currency !== 'jpy' ||
       pi.metadata.contract !== s.id || pi.metadata.due !== s.due) return 'review';
   if (pi.status === 'succeeded' && pi.amount_received === s.amount) {
-    s.receipts.push({date:s.due, intent:s.intent});
+    s.receipts.push({date:s.due, intent:s.intent, amount:s.amount});
     delete s.intent;
     delete s.retry;
     delete s.finalNotice;
@@ -201,6 +201,7 @@ function runAnautsRecurring_() {
     }
     const rows = sheet.getDataRange().getValues();
     const today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+    const rates = p.getProperty('TFG_RATE_HISTORY') ? tfgRateList_(p) : [];
     const start = Date.now();
     const count = rows.length - 1;
     const cursor = Number(p.getProperty('ANAUTS_CURSOR') || 0);
@@ -235,7 +236,7 @@ function runAnautsRecurring_() {
               due < today || !returnUrl.startsWith('https://') || !['test','live'].includes(mode) ||
               rows.slice(1).some((r,j) => j+1 !== i && stripeTfgNumber_(r[0]) === stripeTfgNumber_(member) && r[5] !== 'stopped'))
             throw Error('Invalid or duplicate contract');
-          s = {id:Utilities.getUuid(),member,email,amount,due,anchor:Number(due.slice(-2)),returnUrl,mode,receipts:[],rateReview:offer?.review};
+          s = {id:Utilities.getUuid(),member,email,amount,due,anchor:Number(due.slice(-2)),returnUrl,mode,receipts:[],plan:offer?.plan,contractDate:offer?.contractDate,rateReview:offer?.review};
           output.setValues([['setup',JSON.stringify(s),'']]);
           SpreadsheetApp.flush();
         }
@@ -245,7 +246,9 @@ function runAnautsRecurring_() {
         s.stop = command === 'STOP';
         if (!s.stop && (['expired','review','authentication'].includes(status) ||
             (status === 'retry' && s.retry?.date > today) ||
-            (status === 'active' && s.due > today))) continue;
+            (status === 'rateReady' && s.due > today) ||
+            (status === 'active' && s.due > today && (!rates.length ||
+              !rates.some(r=>r.scope==='all' && tfgNoticeDate_(r.date)<=today && r.date>s.contractDate && r.values[0]!==s.amount))))) continue;
         if (!s.stop && !s.intent && !stripeTfgActive_(s,p)) {
           output.setValues([['hold',JSON.stringify(s),'Check TFG membership']]);
           continue;
@@ -259,7 +262,9 @@ function runAnautsRecurring_() {
           }
           return stripeRequest_(path, fields, key);
         };
-        const next = stripeStep_(s,today,request,(to,subject,body)=>MailApp.sendEmail(to,subject,body));
+        const notify=(to,subject,body)=>MailApp.sendEmail(to,subject,body);
+        const next = (rates.length && tfgPrepareRevision_(s,rates,today,request,notify)) ||
+          stripeStep_(s,today,request,notify);
         output.setValues([[next,JSON.stringify(s),'']]);
         SpreadsheetApp.flush();
       } catch (e) {
@@ -289,7 +294,7 @@ function stripeReport_(rows, month) {
         if (!/^\d{4}-\d\d$/.test(period) || !Number.isInteger(s.amount)) throw Error('Invalid receipt');
         const total = totals.get(period) || {count:0, yen:0};
         total.count++;
-        total.yen += s.amount;
+        total.yen += receipt.amount ?? s.amount;
         totals.set(period,total);
       }
     } catch (_) { problem = true; }
