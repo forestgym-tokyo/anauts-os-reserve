@@ -97,16 +97,19 @@ test('a successful retry clears pending attempts and preserves billing anchor',(
   assert.equal(s.due,'2028-02-29');
   assert.equal(s.retry,undefined);
 });
-test('MPG requires one matching active member',()=>{
-  const rows=[['会員番号','メールアドレス','契約ステータス'],['000001','test@example.org','契約中']];
-  context.SpreadsheetApp={openById:()=>({getSheets:()=>[{getDataRange:()=>({getDisplayValues:()=>rows})}]})};
-  const check=()=>context.stripeMpgActive_({member:'MPG000001',email:'test@example.org'},{getProperty:()=>''});
+test('TFG requires one matching active member',()=>{
+  const rows=[['memberNo','email','status'],['000001','test@example.org','ACT']];
+  context.SpreadsheetApp={openById:()=>({getSheetByName:name=>name==="master" && ({getDataRange:()=>({getDisplayValues:()=>rows})})})};
+  const check=(member='000001',email='test@example.org')=>context.stripeTfgActive_({member,email},{getProperty:key=>key==='TFG_MEMBER_MASTER_ID'?'test':''});
+  assert.equal(check('OTHER000001'),false);
+  assert.equal(check(1),true);
+  assert.equal(check('000001','other@example.org'),false);
   assert.equal(check(),true);
   for(const status of ['休会中','退会済','']){
     rows[1][2]=status;
     assert.equal(check(),false);
   }
-  rows[1][2]='契約中';
+  rows[1][2]='ACT';
   rows.push(rows[1]);
   assert.equal(check(),false);
 });

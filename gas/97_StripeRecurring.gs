@@ -24,21 +24,25 @@ function stripeNextMonth_(date, anchor) {
   return new Date(Date.UTC(year, month, Math.min(anchor, last))).toISOString().slice(0, 10);
 }
 
+function stripeTfgNumber_(value) {
+  const raw = String(value).trim();
+  return /^\d{1,6}$/.test(raw) ? raw.padStart(6,'0') : '';
+}
+
 // Read the current master at confirmation time, including for retries.
-function stripeMpgActive_(s, p) {
-  if (!/^MPG/i.test(String(s.member))) return true;
-  const id = String(s.member).trim().toUpperCase();
-  if (!/^MPG\d{6}$/.test(id)) return false;
-  const book = SpreadsheetApp.openById(p.getProperty('MPG_MEMBER_MASTER_ID'));
-  const name = p.getProperty('MPG_MEMBER_MASTER_SHEET_NAME');
-  const sheet = name ? book.getSheetByName(name) : book.getSheets()[0];
+function stripeTfgActive_(s, p) {
+  const id = stripeTfgNumber_(s.member);
+  if (!id) return false;
+  const book = SpreadsheetApp.openById(p.getProperty('TFG_MEMBER_MASTER_ID'));
+  const sheet = book.getSheetByName('master');
   const [headers,...rows] = sheet.getDataRange().getDisplayValues();
-  const columns = ['会員番号','メールアドレス','契約ステータス'].map(label =>
-    headers.findIndex(h => h.trim() === label));
+  const labels = headers.map(h => h.trim());
+  const columns = ['memberNo','email','status'].map(label =>
+    labels.indexOf(label) === labels.lastIndexOf(label) ? labels.indexOf(label) : -1);
   if (columns.includes(-1)) return false;
   const [number,email,status] = columns;
-  const matches = rows.filter(row => row[number].trim().toUpperCase().replace(/^MPG/,'') === id.slice(3));
-  return matches.length === 1 && matches[0][status].trim() === '契約中' &&
+  const matches = rows.filter(row => stripeTfgNumber_(row[number]) === id);
+  return matches.length === 1 && matches[0][status].trim() === 'ACT' &&
     matches[0][email].trim().toLowerCase() === s.email.toLowerCase();
 }
 
@@ -186,29 +190,30 @@ function runAnautsRecurring_() {
         if (!s) {
           const due = first instanceof Date ? Utilities.formatDate(first,'Asia/Tokyo','yyyy-MM-dd') : String(first);
           const returnUrl = p.getProperty('ANAUTS_RETURN_URL') || '';
-          if (command !== 'START' || status || !member || String(member) !== String(member).trim() || !/^\S+@[^,;\s]+$/.test(email) ||
+          if (command !== 'START' || status || !stripeTfgNumber_(member) || String(member) !== String(member).trim() || !/^\S+@[^,;\s]+$/.test(email) ||
               !Number.isInteger(amount) || amount < 50 || amount > 99999999 ||
               !/^\d{4}-\d\d-\d\d$/.test(due) || new Date(due).toISOString().slice(0,10) !== due ||
               due < today || !returnUrl.startsWith('https://') || !['test','live'].includes(mode) ||
-              rows.slice(1).some((r,j) => j+1 !== i && String(r[0]).trim().toUpperCase() === String(member).trim().toUpperCase() && r[5] !== 'stopped'))
+              rows.slice(1).some((r,j) => j+1 !== i && stripeTfgNumber_(r[0]) === stripeTfgNumber_(member) && r[5] !== 'stopped'))
             throw Error('Invalid or duplicate contract');
           s = {id:Utilities.getUuid(),member,email,amount,due,anchor:Number(due.slice(-2)),returnUrl,mode,receipts:[]};
           output.setValues([['setup',JSON.stringify(s),'']]);
           SpreadsheetApp.flush();
         }
+        if (!stripeTfgNumber_(member) && command !== 'STOP') throw Error('Invalid TFG number');
         if (s.mode !== mode || s.member !== member || !['START','STOP'].includes(command))
           throw Error('Contract mismatch');
         s.stop = command === 'STOP';
         if (!s.stop && (['expired','review','authentication'].includes(status) ||
             (status === 'retry' && s.retry?.date > today) ||
             (status === 'active' && s.due > today))) continue;
-        if (!s.stop && !s.intent && !stripeMpgActive_(s,p)) {
-          output.setValues([['hold',JSON.stringify(s),'Check MPG membership']]);
+        if (!s.stop && !s.intent && !stripeTfgActive_(s,p)) {
+          output.setValues([['hold',JSON.stringify(s),'Check TFG membership']]);
           continue;
         }
         const request = (path, fields, key) => {
           if (path.endsWith('/confirm')) {
-            if (!stripeMpgActive_(s,p)) throw Error('Check MPG membership');
+            if (!stripeTfgActive_(s,p)) throw Error('Check TFG membership');
             const current = sheet.getRange(i+1,1,1,7).getValues()[0];
             if (current[4] !== 'START' || current[0] !== s.member ||
                 JSON.parse(current[6]).intent !== s.intent) throw Error('Stopped');
@@ -219,7 +224,7 @@ function runAnautsRecurring_() {
         output.setValues([[next,JSON.stringify(s),'']]);
         SpreadsheetApp.flush();
       } catch (e) {
-        const message = e.message === 'Check MPG membership' ? e.message : /^Stripe HTTP \d+$/.test(e.message) ? e.message : 'Check contract/configuration or retry';
+        const message = e.message === 'Check TFG membership' ? e.message : /^Stripe HTTP \d+$/.test(e.message) ? e.message : 'Check contract/configuration or retry';
         if (error !== message) sheet.getRange(i+1,8).setValue(message);
       }
     }
