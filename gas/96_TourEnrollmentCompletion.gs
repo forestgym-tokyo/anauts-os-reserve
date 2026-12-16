@@ -71,7 +71,7 @@ function createTourEnrollmentCalculationDraft(body, auth, fromForm = false) {
     if (!draftId) throw new Error("Gmail下書きIDを取得できませんでした。");
     const details = {
       reservationId: visitor.reservationId, enrollmentType: visitor.enrollmentType, guestIndex: visitor.guestIndex,
-      memberId, draftId,
+      memberId, draftId, recurring: tourRecurringOffer_(selection),
       staffCode: String(auth.staff_code || "")
     };
     const pdfId = file.getId();
@@ -497,4 +497,17 @@ function exportTourCompletionPdf_(spreadsheetId, sheetId, filename) {
   const blob = response.getBlob();
   if (blob.getContentType() !== MimeType.PDF) throw new Error("計算書のPDF変換に失敗しました。");
   return blob.setName(filename);
+}
+
+
+// Carry forward only the first regular installment. Initial payments stay separate.
+function tourRecurringOffer_(selection) {
+  if (selection.payment !== 'card') return null;
+  const rows = selection.result.rows;
+  const third = rows[24]?.[2];
+  const [,amount,due] = rows[third ? 24 : 23];
+  const [year,month] = selection.fields.start.split('-').map(Number);
+  const cycle = offset => new Date(Date.UTC(year,month-1+offset,27)).toISOString().slice(0,10);
+  if (due !== cycle(third ? 1 : 0) || !Number.isInteger(amount) || amount < 50) return null;
+  return {amount,due,review:cycle(12)};
 }

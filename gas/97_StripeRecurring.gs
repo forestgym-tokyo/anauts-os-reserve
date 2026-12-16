@@ -86,6 +86,29 @@ function stripeFailure_(s, pi, today, api, notify, key) {
   return 'processing';
 }
 
+function stripeTourOffer_(member, p) {
+  const sheet = SpreadsheetApp.openById(p.getProperty('TFG_MEMBER_MASTER_ID')).getSheetByName('master');
+  const [headers,...rows] = sheet.getDataRange().getDisplayValues();
+  const [number,email,status,note] = ['memberNo','email','status','note'].map(label=>{
+    const i=headers.indexOf(label);
+    if (i<0 || headers.lastIndexOf(label)!==i) throw Error('Invalid master');
+    return i;
+  });
+  const id = stripeTfgNumber_(member);
+  const matches = rows.filter(row=>stripeTfgNumber_(row[number])===id);
+  if (!id || matches.length!==1 || matches[0][status].trim()!=='ACT') throw Error('Invalid member');
+  const row = matches[0];
+  const prefix = 'TOUR_CALC_COMPLETION=';
+  const lines = row[note].split('\n').filter(line=>line.startsWith(prefix));
+  if (lines.length!==1 || !/^[a-z0-9_][a-z0-9._+-]*@[a-z0-9.-]+$/i.test(row[email]))
+    throw Error('Invalid enrollment');
+  const offer = JSON.parse(decodeURIComponent(lines[0].slice(prefix.length))).recurring;
+  if (!offer || !Number.isInteger(offer.amount) || offer.amount<50 ||
+      !/^\d{4}-\d\d-27$/.test(offer.due) || !/^\d{4}-\d\d-27$/.test(offer.review) ||
+      offer.review<=offer.due) throw Error('Invalid offer');
+  return {email:row[email],amount:offer.amount,due:offer.due,review:offer.review};
+}
+
 function stripeStep_(s, today, api, notify) {
   const key = 'anauts-' + s.id + '-' + s.due;
   if (s.stop && !s.intent) return 'stopped';
@@ -127,6 +150,7 @@ function stripeStep_(s, today, api, notify) {
     return 'active';
   }
   if (!s.intent) {
+    if (s.rateReview && s.due >= s.rateReview) return 'review';
     if (today < s.due) return 'active';
     if (today > s.due) return 'review';
     // Persist the unconfirmed ID before any request capable of moving money.
@@ -182,26 +206,36 @@ function runAnautsRecurring_() {
         break;
       }
       const [member,email,amount,first,command,status,json,error] = rows[i];
-      if (!command || status === 'stopped') continue;
+      if (!command || command === 'READY' || status === 'stopped') continue;
       const output = sheet.getRange(i + 1, 6, 1, 3);
       try {
         let s = json && JSON.parse(json);
         const mode = p.getProperty('ANAUTS_STRIPE_MODE');
+        if (!s && !status && command === 'IMPORT') {
+          const offer = stripeTourOffer_(member,p);
+          if (offer.due < today || email || amount || first) throw Error('Invalid import');
+          sheet.getRange(i+1,2,1,7).setValues([[offer.email,offer.amount,offer.due,'READY','draft','','']]);
+          continue;
+        }
         if (!s) {
           const due = first instanceof Date ? Utilities.formatDate(first,'Asia/Tokyo','yyyy-MM-dd') : String(first);
           const returnUrl = p.getProperty('ANAUTS_RETURN_URL') || '';
-          if (command !== 'START' || status || !stripeTfgNumber_(member) || String(member) !== String(member).trim() || !/^\S+@[^,;\s]+$/.test(email) ||
+          const imported = status === 'draft' && command === 'TRANSFER';
+          const offer = imported ? stripeTourOffer_(member,p) : null;
+          if (imported && (offer.email !== email || offer.amount !== amount || offer.due !== due))
+            throw Error('Offer changed');
+          if ((!imported && (command !== 'START' || status)) || !stripeTfgNumber_(member) || String(member) !== String(member).trim() || !/^\S+@[^,;\s]+$/.test(email) ||
               !Number.isInteger(amount) || amount < 50 || amount > 99999999 ||
               !/^\d{4}-\d\d-\d\d$/.test(due) || new Date(due).toISOString().slice(0,10) !== due ||
               due < today || !returnUrl.startsWith('https://') || !['test','live'].includes(mode) ||
               rows.slice(1).some((r,j) => j+1 !== i && stripeTfgNumber_(r[0]) === stripeTfgNumber_(member) && r[5] !== 'stopped'))
             throw Error('Invalid or duplicate contract');
-          s = {id:Utilities.getUuid(),member,email,amount,due,anchor:Number(due.slice(-2)),returnUrl,mode,receipts:[]};
+          s = {id:Utilities.getUuid(),member,email,amount,due,anchor:Number(due.slice(-2)),returnUrl,mode,receipts:[],rateReview:offer?.review};
           output.setValues([['setup',JSON.stringify(s),'']]);
           SpreadsheetApp.flush();
         }
         if (!stripeTfgNumber_(member) && command !== 'STOP') throw Error('Invalid TFG number');
-        if (s.mode !== mode || s.member !== member || !['START','STOP'].includes(command))
+        if (s.mode !== mode || s.member !== member || ![s.rateReview ? 'TRANSFER' : 'START','STOP'].includes(command))
           throw Error('Contract mismatch');
         s.stop = command === 'STOP';
         if (!s.stop && (['expired','review','authentication'].includes(status) ||
@@ -215,7 +249,7 @@ function runAnautsRecurring_() {
           if (path.endsWith('/confirm')) {
             if (!stripeTfgActive_(s,p)) throw Error('Check TFG membership');
             const current = sheet.getRange(i+1,1,1,7).getValues()[0];
-            if (current[4] !== 'START' || current[0] !== s.member ||
+            if (current[4] !== command || current[0] !== s.member ||
                 JSON.parse(current[6]).intent !== s.intent) throw Error('Stopped');
           }
           return stripeRequest_(path, fields, key);

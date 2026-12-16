@@ -120,3 +120,32 @@ test('report includes stopped contract receipts and counts each issue once',()=>
   assert.equal(report[2][2],5000);
   assert.equal(report.at(-1)[1],1);
 });
+
+vm.runInNewContext(require('node:fs').readFileSync('gas/96_TourEnrollmentCompletion.gs','utf8'),context);
+const rules = require('../admin/campaign-calculation-rules.js');
+function offerFor(day,benefit=''){
+  const fields={created:'2026-11-'+day,start:'2026-11-'+day,method:'クレジット',
+    plan:'キャンペーンレギュラー',benefit,enrollment:'WEB／見学日入会'};
+  return context.tourRecurringOffer_({payment:'card',fields,result:rules.calculateTourEnrollment(fields,'2026-11')});
+}
+test('TFG regular schedule excludes enrollment charges, prepaid and free months',()=>{
+  assert.equal(offerFor('26').due,'2026-11-27');
+  assert.equal(offerFor('27').due,'2026-12-27');
+  assert.equal(offerFor('28').due,'2026-12-27');
+  assert.equal(offerFor('10','2か月目会費無料').due,'2026-12-27');
+  assert.equal(offerFor('10').amount,4950);
+  assert.equal(context.tourRecurringOffer_({payment:'bank'}),null);
+});
+test('TFG note round trip and annual price review',()=>{
+  const recurring=offerFor('10');
+  const row=['000001','test@example.org','ACT',context.encodeTourCompletionNote_('note',{recurring})];
+  const rows=[['memberNo','email','status','note'],row];
+  context.SpreadsheetApp={openById:()=>({getSheetByName:()=>({getDataRange:()=>({getDisplayValues:()=>rows})})})};
+  const read=()=>context.stripeTourOffer_(1,{getProperty:()=>''});
+  assert.equal(read().amount,4950);
+  assert.equal(read().review,'2027-11-27');
+  const s={...contract(),due:read().review,rateReview:read().review};
+  assert.equal(step(s,s.due,assert.fail),'review');
+  row[3]=context.encodeTourCompletionNote_('note',{recurring:null});
+  assert.throws(read);
+});
