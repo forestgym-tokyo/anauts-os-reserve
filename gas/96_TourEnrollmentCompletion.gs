@@ -509,5 +509,5 @@ function tourRecurringOffer_(selection) {
   const [year,month] = selection.fields.start.split('-').map(Number);
   const cycle = offset => new Date(Date.UTC(year,month-1+offset,27)).toISOString().slice(0,10);
   if (due !== cycle(third ? 1 : 0) || !Number.isInteger(amount) || amount < 50) return null;
-  return {amount,due,review:cycle(12)};
+  return {amount,due,review:cycle(12),plan:selection.fields.plan,contractDate:selection.fields.created};
 }

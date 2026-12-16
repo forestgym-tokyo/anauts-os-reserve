@@ -1,0 +1,70 @@
+<!doctype html><html lang="ja"><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}body{margin:20px;color:#162f40;font:14px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:14px}h2{font-size:20px;margin:0}small,th{color:#556c7a;font-size:12px}header span{color:#086655;background:#e0f5ee;padding:5px 12px;border-radius:18px}
+table{border-collapse:collapse;width:100%;margin:14px 0}td,th{padding:7px 12px;text-align:right;border-bottom:1px solid #dde6eb}td:first-child,th:first-child{text-align:left}th{background:#f1f5f8}
+input,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid #aec2cc;color:inherit;background:white}
+input[type=number]{width:110px;text-align:right}button{cursor:pointer;font-weight:600}button.primary{background:#006d60;color:white;border-color:transparent}button:disabled{opacity:.55;cursor:default}
+label{display:grid;gap:4px;font-size:13px}.grow{flex:1}.line{margin-top:14px}
+aside{background:#f1f6fa;padding:12px 16px;border-left:4px solid #16756b;margin:14px 0}
+#err{color:#ae331d}details{margin-top:14px}summary{cursor:pointer}article{border-bottom:1px solid #ddd;padding:10px;overflow-wrap:anywhere}dialog{border:0;border-radius:12px;padding:24px;max-width:520px}dialog::backdrop{background:#142c4070}pre{font:inherit;white-space:pre-wrap}b{color:#006d60}
+</style>
+<header><h2>キャンペーンレギュラー</h2><span>TFG ・ 新規契約のみ</span></header>
+<p id="err" role="status">料金表を読み込んでいます…</p>
+<form hidden>
+<div class="line"><label>適用開始日（契約日基準）<input type="date" required id="date"></label>
+<label class="grow">変更理由<input id="reason" required maxlength="100" placeholder="例　年度改定による月会費の変更"></label></div>
+<table><thead><tr><th>料金項目（税込）</th><th>現行</th><th>改定直前</th><th>改定後（円）</th><th>差額</th></tr></thead><tbody></tbody></table>
+<aside><strong>改定後の試算</strong>　<span id="sample"></span><br>
+<small>初月と休会を除き満12か月経過後に長期料金。休会費は開始前月27日に一括決済。</small></aside>
+<p>既存契約の変更は <b>0件</b>。入会計算書の金額と料金表が異なる場合、決済台帳への取り込みを停止します。</p>
+<footer><small>入会計算書・精算金の計算設定は別途更新が必要です。</small><button class="primary">変更内容を確認</button></footer>
+</form>
+<details><summary>予約済みの料金・変更履歴</summary><section></section></details>
+<dialog><h2>料金改定の確認</h2><pre></pre><p>保存後の上書きはできません。既存契約への請求は変更されません。</p><footer><button id="back">戻る</button><button class="primary" id="save">料金表に登録</button></footer></dialog>
+<script>
+const $=q=>document.querySelector(q), yen=n=>n.toLocaleString('ja-JP')+'円';
+const names=['初年度月会費','長期継続割引後','通常月会費','休会費（月額）'];
+let state, pending;
+function fail(e){$('#err').textContent=e.message;$('#save').disabled=false;$('dialog').close()}
+function show(data){
+ state=data;
+ const {today,list}=data, last=list.at(-1),now=list.filter(r=>r.date<=today).at(-1);
+ $('#err').textContent='';
+ $('form').hidden=false;
+ $('#date').min=new Date(Date.parse(last.date>today?last.date:today)+86400000).toISOString().slice(0,10);
+ $('#date').value=$('#reason').value='';
+ $('tbody').innerHTML=names.map((name,i)=>'<tr><td>'+name+'</td><td>'+yen(now.values[i])+'</td><td>'+yen(last.values[i])+'</td><td><input aria-label="'+name+'" type="number" min="50" max="999999" required value="'+last.values[i]+'"></td><td class="delta"></td></tr>').join('');
+ $('section').replaceChildren();
+ for(const r of [...list].reverse()){
+ const el=document.createElement('article');
+ el.textContent=(r===now?'適用中　':r.date>today?'予約　':'過去　')+(r===list[0]?'初期料金':r.date)+'　'+r.values.map(yen).join(' / ')+'　'+r.reason+'　'+(r.user||'');
+ $('section').append(el)}
+ update();
+}
+function update(){
+ const values=Array.from(document.querySelectorAll('tbody input'),el=>el.valueAsNumber);
+ document.querySelectorAll('.delta').forEach((el,i)=>{
+ const d=values[i]-state.list.at(-1).values[i];el.textContent=Number.isFinite(d)?(d>0?'+':'')+yen(d):'—'});
+ $('#sample').textContent=values.every(Number.isInteger)?'休会3か月分 '+yen(values[3]*3)+'　／　初年度の月額値引き '+yen(values[2]-values[0]):'金額を入力してください';
+ return values;
+}
+$('form').oninput=update;
+$('form').onsubmit=e=>{
+ e.preventDefault();
+ const values=update(),prev=state.list.at(-1).values;
+ if(values[0]>values[2]||values[1]>values[2])return fail(Error('割引後の金額が通常月会費を超えています'));
+ if(values.every((v,i)=>v===prev[i]))return fail(Error('改定する金額を入力してください'));
+ pending={values,version:state.list.length,date:$('#date').value,reason:$('#reason').value};
+ $('pre').textContent=pending.date+' 以降の新規契約\n'+pending.reason+'\n\n'+names.map((n,i)=>n+'　'+yen(prev[i])+' → '+yen(values[i])).join('\n');
+ $('dialog').showModal();
+};
+$('#back').onclick=()=>$('dialog').close();
+$('#save').onclick=()=>{
+ $('#save').disabled=true;
+ google.script.run.withFailureHandler(fail).withSuccessHandler(data=>{
+ $('dialog').close();$('#save').disabled=false;show(data);$('#err').textContent='料金表に登録しました';$('details').open=true;
+ }).tfgRateSave(pending);
+};
+google.script.run.withFailureHandler(fail).withSuccessHandler(show).tfgRateRead();
+</script></html>

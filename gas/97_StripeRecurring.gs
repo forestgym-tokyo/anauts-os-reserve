@@ -106,6 +106,11 @@ function stripeTourOffer_(member, p) {
   if (!offer || !Number.isInteger(offer.amount) || offer.amount<50 ||
       !/^\d{4}-\d\d-27$/.test(offer.due) || !/^\d{4}-\d\d-27$/.test(offer.review) ||
       offer.review<=offer.due) throw Error('Invalid offer');
+  if (offer.plan === "キャンペーンレギュラー" && p.getProperty("TFG_RATE_HISTORY")) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(offer.contractDate) ||
+        tfgRateOn_(tfgRateList_(p),offer.contractDate).values[0] !== offer.amount)
+      throw Error("TFG rate mismatch");
+  }
   return {email:row[email],amount:offer.amount,due:offer.due,review:offer.review};
 }
 
@@ -258,7 +263,7 @@ function runAnautsRecurring_() {
         output.setValues([[next,JSON.stringify(s),'']]);
         SpreadsheetApp.flush();
       } catch (e) {
-        const message = e.message === 'Check TFG membership' ? e.message : /^Stripe HTTP \d+$/.test(e.message) ? e.message : 'Check contract/configuration or retry';
+        const message = e.message === "TFG rate mismatch" ? "料金表と入会計算書の月会費が不一致" : e.message === 'Check TFG membership' ? e.message : /^Stripe HTTP \d+$/.test(e.message) ? e.message : 'Check contract/configuration or retry';
         if (error !== message) sheet.getRange(i+1,8).setValue(message);
       }
     }

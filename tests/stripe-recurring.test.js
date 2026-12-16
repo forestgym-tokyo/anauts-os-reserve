@@ -149,3 +149,17 @@ test('TFG note round trip and annual price review',()=>{
   row[3]=context.encodeTourCompletionNote_('note',{recurring:null});
   assert.throws(read);
 });
+
+vm.runInNewContext(require('node:fs').readFileSync('gas/98_TfgRates.gs','utf8'),context);
+test('future TFG rates reject stale revisions and mismatched enrollment fees',()=>{
+  const input={date:'2026-11-10',values:[5280,6270,7480,550],reason:'改定',version:1};
+  const p={getProperty:key=>key==='TFG_RATE_HISTORY'?JSON.stringify([input]):'book'};
+  const list=context.tfgRateList_(p);
+  assert.throws(()=>context.tfgValidateRate_(input,list,'2026-10-01'));
+  assert.equal(context.tfgRateOn_(list,'2026-11-09').values[0],4950);
+  assert.equal(context.tfgRateOn_(list,'2026-11-10').values[0],5280);
+  const note=context.encodeTourCompletionNote_('note',{recurring:offerFor('10')});
+  const rows=[['memberNo','email','status','note'],['000001','test@example.org','ACT',note]];
+  context.SpreadsheetApp={openById:()=>({getSheetByName:()=>({getDataRange:()=>({getDisplayValues:()=>rows})})})};
+  assert.throws(()=>context.stripeTourOffer_(1,p),/rate mismatch/);
+});
