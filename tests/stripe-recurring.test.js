@@ -55,3 +55,65 @@ test('fail closed on mismatch, late collection and authentication',()=>{
   assert.equal(step(s,date,()=>intent('requires_action')),'authentication');
   assert.equal(step(s,date,()=>intent('requires_payment_method')),'review');
 });
+
+function failed(charge, decline_code='insufficient_funds') {
+  return {...intent('requires_payment_method'), latest_charge:charge,
+    last_payment_error:{type:'card_error',code:'card_declined',decline_code,charge}};
+}
+test('retry timeline uses same intent, stable keys and stops after three retries',()=>{
+  const s={...contract(),intent:'pi',retryDays:[3,7,14]};
+  const calls=[], notices=[];
+  let pi=failed('ch0');
+  const run=day=>step(s,day,(path,data,key)=>{
+    if (!data) return pi;
+    assert.equal(path,'payment_intents/pi/confirm');
+    assert.equal(data.payment_method,'pm');
+    calls.push(key);
+  },(...args)=>notices.push(args));
+  assert.equal(run(date),'retry');
+  assert.equal(run('2028-02-01'),'retry');
+  assert.equal(calls.length,0);
+  for(const [i,d] of ['03','07','14'].entries()){
+    const day='2028-02-'+d;
+    assert.equal(run(day),'processing');
+    assert.equal(run(day),'processing');
+    assert.equal(calls.at(-1),calls.at(-2));
+    pi=failed('ch'+(i+1));
+    assert.equal(run(day),i===2?'review':'retry');
+  }
+  assert.equal(new Set(calls).size,3);
+  assert.equal(notices.length,4);
+});
+test('no retries without consent or for permanent declines and authentication',()=>{
+  for(const [reason,days,status] of [['lost_card',[3],'review'],['authentication_required',[3],'authentication'],['insufficient_funds',null,'review']]){
+    const s={...contract(),intent:'pi',retryDays:days};
+    assert.equal(step(s,date,()=>failed('ch',reason),()=>{}),status);
+    assert.equal(s.retry,undefined);
+  }
+});
+test('a successful retry clears pending attempts and preserves billing anchor',()=>{
+  const s={...contract(),intent:'pi',retry:{date:'2028-02-03',index:0}};
+  assert.equal(step(s,'2028-02-03',()=>({...intent('succeeded'),amount_received:5000})),'active');
+  assert.equal(s.due,'2028-02-29');
+  assert.equal(s.retry,undefined);
+});
+test('MPG requires one matching active member',()=>{
+  const rows=[['会員番号','メールアドレス','契約ステータス'],['000001','test@example.org','契約中']];
+  context.SpreadsheetApp={openById:()=>({getSheets:()=>[{getDataRange:()=>({getDisplayValues:()=>rows})}]})};
+  const check=()=>context.stripeMpgActive_({member:'MPG000001',email:'test@example.org'},{getProperty:()=>''});
+  assert.equal(check(),true);
+  for(const status of ['休会中','退会済','']){
+    rows[1][2]=status;
+    assert.equal(check(),false);
+  }
+  rows[1][2]='契約中';
+  rows.push(rows[1]);
+  assert.equal(check(),false);
+});
+test('report includes stopped contract receipts and counts each issue once',()=>{
+  const s=JSON.stringify({...contract(),receipts:[{date,intent:'pi'}]});
+  const report=context.stripeReport_([[],[,,,,,'stopped',s],[,,,,,'review','bad','error']],'2028-02');
+  assert.equal(report[1][2],0);
+  assert.equal(report[2][2],5000);
+  assert.equal(report.at(-1)[1],1);
+});

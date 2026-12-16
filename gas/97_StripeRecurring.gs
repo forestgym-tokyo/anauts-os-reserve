@@ -24,6 +24,64 @@ function stripeNextMonth_(date, anchor) {
   return new Date(Date.UTC(year, month, Math.min(anchor, last))).toISOString().slice(0, 10);
 }
 
+// Read the current master at confirmation time, including for retries.
+function stripeMpgActive_(s, p) {
+  if (!/^MPG/i.test(String(s.member))) return true;
+  const id = String(s.member).trim().toUpperCase();
+  if (!/^MPG\d{6}$/.test(id)) return false;
+  const book = SpreadsheetApp.openById(p.getProperty('MPG_MEMBER_MASTER_ID'));
+  const name = p.getProperty('MPG_MEMBER_MASTER_SHEET_NAME');
+  const sheet = name ? book.getSheetByName(name) : book.getSheets()[0];
+  const [headers,...rows] = sheet.getDataRange().getDisplayValues();
+  const columns = ['会員番号','メールアドレス','契約ステータス'].map(label =>
+    headers.findIndex(h => h.trim() === label));
+  if (columns.includes(-1)) return false;
+  const [number,email,status] = columns;
+  const matches = rows.filter(row => row[number].trim().toUpperCase().replace(/^MPG/,'') === id.slice(3));
+  return matches.length === 1 && matches[0][status].trim() === '契約中' &&
+    matches[0][email].trim().toLowerCase() === s.email.toLowerCase();
+}
+
+function stripeFailure_(s, pi, today, api, notify, key) {
+  const error = pi.last_payment_error || {};
+  const auth = pi.status === 'requires_action' || error.code === 'authentication_required' ||
+    error.decline_code === 'authentication_required';
+  const retryable = !auth && s.retryDays && pi.status === 'requires_payment_method' &&
+    error.type === 'card_error' && error.code === 'card_declined' &&
+    error.decline_code === 'insufficient_funds' && error.advice_code !== 'do_not_try_again' &&
+    pi.latest_charge && error.charge === pi.latest_charge;
+  if (!retryable) {
+    if (notify && (auth || error.type === 'card_error') && !s.finalNotice) {
+      notify(s.email, 'お支払いの確認のお願い', s.due + '分の決済が完了していません。' +
+        (auth ? '本人認証が必要です。' : '') + '店舗へお問い合わせください。');
+      s.finalNotice = true;
+    }
+    delete s.retry;
+    return auth ? 'authentication' : 'review';
+  }
+
+  // Advance only on a distinct failed charge. An ambiguous response reuses the same key.
+  if (s.retry?.charge !== pi.latest_charge) {
+    const index = s.retry ? s.retry.index + 1 : 0;
+    const days = s.retryDays[index];
+    const date = days && new Date(Date.parse(s.due) + days * 86400000).toISOString().slice(0,10);
+    if (!date || date <= today) {
+      notify(s.email,'お支払いの確認のお願い',s.due + '分の決済が完了していません。店舗へお問い合わせください。');
+      delete s.retry;
+      return 'review';
+    }
+    notify(s.email,'再決済のお知らせ',s.due + '分の決済が完了しなかったため、' + date +
+      'に' + s.amount + '円の再決済を予定しています。');
+    s.retry = {index, date, charge:pi.latest_charge};
+    return 'retry';
+  }
+  if (today < s.retry.date) return 'retry';
+  if (today > s.retry.date) return 'review';
+  api('payment_intents/' + s.intent + '/confirm',
+    {payment_method:s.method,off_session:'true'}, key + '-retry-' + s.retry.index);
+  return 'processing';
+}
+
 function stripeStep_(s, today, api, notify) {
   const key = 'anauts-' + s.id + '-' + s.due;
   if (s.stop && !s.intent) return 'stopped';
@@ -32,8 +90,9 @@ function stripeStep_(s, today, api, notify) {
     return 'setup';
   }
   if (!s.session) {
+    s.retryDays = [3,7,14];
     s.terms = '毎月' + s.anchor + '日（該当日がない月は月末）に' + s.amount +
-      '円を登録カードから自動決済します。初回は' + s.due + 'です。解約条件は利用規約をご確認ください。';
+      '円を登録カードから自動決済します。初回は' + s.due + 'です。残高不足の場合は初回決済失敗から3・7・14日後に再決済する場合があります。解約条件は利用規約をご確認ください。';
     const session = api('checkout/sessions', {
       mode:'setup', customer:s.customer, currency:'jpy', 'payment_method_types[0]':'card',
       success_url:s.returnUrl, cancel_url:s.returnUrl,
@@ -79,6 +138,8 @@ function stripeStep_(s, today, api, notify) {
   if (pi.status === 'succeeded' && pi.amount_received === s.amount) {
     s.receipts.push({date:s.due, intent:s.intent});
     delete s.intent;
+    delete s.retry;
+    delete s.finalNotice;
     s.due = stripeNextMonth_(s.due, s.anchor);
     return s.stop ? 'stopped' : 'active';
   }
@@ -91,7 +152,7 @@ function stripeStep_(s, today, api, notify) {
     api('payment_intents/' + s.intent + '/confirm', {off_session:'true'}, key + '-confirm');
     return 'processing';
   }
-  return pi.status === 'requires_action' ? 'authentication' : 'review';
+  return stripeFailure_(s, pi, today, api, notify, key);
 }
 
 function runAnautsRecurring_() {
@@ -125,11 +186,11 @@ function runAnautsRecurring_() {
         if (!s) {
           const due = first instanceof Date ? Utilities.formatDate(first,'Asia/Tokyo','yyyy-MM-dd') : String(first);
           const returnUrl = p.getProperty('ANAUTS_RETURN_URL') || '';
-          if (command !== 'START' || status || !member || !/^\S+@[^,;\s]+$/.test(email) ||
+          if (command !== 'START' || status || !member || String(member) !== String(member).trim() || !/^\S+@[^,;\s]+$/.test(email) ||
               !Number.isInteger(amount) || amount < 50 || amount > 99999999 ||
               !/^\d{4}-\d\d-\d\d$/.test(due) || new Date(due).toISOString().slice(0,10) !== due ||
               due < today || !returnUrl.startsWith('https://') || !['test','live'].includes(mode) ||
-              rows.slice(1).some((r,j) => j+1 !== i && String(r[0]).trim() === String(member).trim() && r[5] !== 'stopped'))
+              rows.slice(1).some((r,j) => j+1 !== i && String(r[0]).trim().toUpperCase() === String(member).trim().toUpperCase() && r[5] !== 'stopped'))
             throw Error('Invalid or duplicate contract');
           s = {id:Utilities.getUuid(),member,email,amount,due,anchor:Number(due.slice(-2)),returnUrl,mode,receipts:[]};
           output.setValues([['setup',JSON.stringify(s),'']]);
@@ -139,16 +200,26 @@ function runAnautsRecurring_() {
           throw Error('Contract mismatch');
         s.stop = command === 'STOP';
         if (!s.stop && (['expired','review','authentication'].includes(status) ||
+            (status === 'retry' && s.retry?.date > today) ||
             (status === 'active' && s.due > today))) continue;
+        if (!s.stop && !s.intent && !stripeMpgActive_(s,p)) {
+          output.setValues([['hold',JSON.stringify(s),'Check MPG membership']]);
+          continue;
+        }
         const request = (path, fields, key) => {
-          if (path.endsWith('/confirm') && sheet.getRange(i+1,5).getValue() !== 'START') throw Error('Stopped');
+          if (path.endsWith('/confirm')) {
+            if (!stripeMpgActive_(s,p)) throw Error('Check MPG membership');
+            const current = sheet.getRange(i+1,1,1,7).getValues()[0];
+            if (current[4] !== 'START' || current[0] !== s.member ||
+                JSON.parse(current[6]).intent !== s.intent) throw Error('Stopped');
+          }
           return stripeRequest_(path, fields, key);
         };
         const next = stripeStep_(s,today,request,(to,subject,body)=>MailApp.sendEmail(to,subject,body));
         output.setValues([[next,JSON.stringify(s),'']]);
         SpreadsheetApp.flush();
       } catch (e) {
-        const message = /^Stripe HTTP \d+$/.test(e.message) ? e.message : 'Check contract/configuration or retry';
+        const message = e.message === 'Check MPG membership' ? e.message : /^Stripe HTTP \d+$/.test(e.message) ? e.message : 'Check contract/configuration or retry';
         if (error !== message) sheet.getRange(i+1,8).setValue(message);
       }
     }
@@ -156,4 +227,45 @@ function runAnautsRecurring_() {
     SpreadsheetApp.flush();
     lock.releaseLock();
   }
+}
+
+function stripeReport_(rows, month) {
+  const totals = new Map([[month, {count:0, yen:0}]]);
+  const counts = new Map();
+  let issues = 0;
+  for (const row of rows.slice(1)) {
+    const status = String(row[5] || '');
+    if (!status && !row[7]) continue;
+    let problem = !!row[7] || ['authentication','review','expired','hold'].includes(status);
+    if (/^[a-z]+$/.test(status)) counts.set(status,(counts.get(status)||0)+1);
+    try {
+      const s = JSON.parse(row[6]);
+      for (const receipt of s.receipts) {
+        const period = receipt.date.slice(0,7);
+        if (!/^\d{4}-\d\d$/.test(period) || !Number.isInteger(s.amount)) throw Error('Invalid receipt');
+        const total = totals.get(period) || {count:0, yen:0};
+        total.count++;
+        total.yen += s.amount;
+        totals.set(period,total);
+      }
+    } catch (_) { problem = true; }
+    if (problem) issues++;
+  }
+  return [['請求対象月','決済成功件数','決済額（円・返金控除前）'],
+    ...Array.from(totals.keys()).sort().reverse().map(m=>[m,totals.get(m).count,totals.get(m).yen]),
+    ['状態','契約件数',''],...Array.from(counts,([status,count])=>[status,count,'']),
+    ['要確認（重複除外）',issues,'']];
+}
+
+function refreshAnautsStripeReport_() {
+  const p = PropertiesService.getScriptProperties();
+  const book = SpreadsheetApp.openById(p.getProperty('ANAUTS_PAYMENT_BOOK'));
+  const rows = book.getSheetByName('StripeContracts').getDataRange().getValues();
+  const report = stripeReport_(rows,Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM'));
+  const sheet = book.getSheetByName('StripeReport') || book.insertSheet('StripeReport');
+  const old = sheet.getLastRow();
+  sheet.getRange(1,1,report.length,3).setValues(report);
+  if (old > report.length) sheet.getRange(report.length+1,1,old-report.length,3).clearContent();
+  sheet.setFrozenRows(1);
+  sheet.setColumnWidths(1,3,220);
 }
