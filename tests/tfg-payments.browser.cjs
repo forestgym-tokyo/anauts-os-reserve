@@ -3,7 +3,7 @@ const {chromium}=require('playwright');
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {draftBook,sheet}=require('./tfg-draft-sheets.cjs');
 const ctx={};
-for(const f of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover','TfgCoverage','TfgDrafts','TfgTransfers'])vm.runInNewContext(fs.readFileSync('gas/'+f+'.gs','utf8'),ctx);
+for(const f of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover','TfgCoverage','TfgDrafts','TfgTransfers','TfgConsole'])vm.runInNewContext(fs.readFileSync('gas/'+f+'.gs','utf8'),ctx);
 let rows=[['member','email','JPY','first_date','command','status','state','error','product']];
 const p={getProperty:k=>({ANAUTS_STRIPE_MODE:'test',ANAUTS_STRIPE_TEST_EMAIL:'sample@example.org',ANAUTS_RETURN_URL:'https://example.org/'})[k]||''};
 const master=[['memberNo','email','status','支払方法','name'],['000001','sample@example.org','ACT','カード','試験会員']];
@@ -171,6 +171,7 @@ assert.equal(await page.locator('#auditRows tr').count(),1);
 assert.match(await page.innerText('#auditRows'),/初月金額差/);
 await page.selectOption('#auditTier','');
 assert.equal(await page.locator('#auditRows tr').count(),4);
+await page.fill('#auditSearch','架空　会員');assert.equal(await page.locator('#auditRows tr').count(),2);
 await page.fill('#auditSearch','CALM@');assert.equal(await page.locator('#auditRows tr').count(),2);
 await page.selectOption('#auditTier','直近3回一致');
 assert.equal(await page.locator('#auditRows tr').count(),1);
@@ -194,7 +195,7 @@ const withdrawals=sheet([['メールアドレス','退会期日']]);
 ctx.SpreadsheetApp={openById:id=>({getSheetByName:n=>id==='leave'?leaves:n==='master'?sheet(master):withdrawals}),
  getActiveSpreadsheet:()=>payment,flush(){}};
 ctx.tfgRateContext_=()=>({today:'2026-12-18',user:'test@example.org',p:{getProperty:k=>({
- TFG_SUSPENSION_BOOK_ID:'leave',ANAUTS_STRIPE_MODE:'test',ANAUTS_STRIPE_KEY:'sk_test_'+'offline',
+ TFG_MEMBER_MASTER_ID:'master',TFG_SUSPENSION_BOOK_ID:'leave',ANAUTS_STRIPE_MODE:'test',ANAUTS_STRIPE_KEY:'sk_test_'+'offline',
  ANAUTS_STRIPE_TEST_EMAIL:'calm@example.org',ANAUTS_RETURN_URL:'https://example.org/'})[k]||''}});
 const ledgerBefore=JSON.stringify(rows);
 await page.click('form button');await page.click('#openAudit');
@@ -247,7 +248,7 @@ console.log('full coverage, ended contracts, reverse check, filters and minimal 
 await page.click('#draftOpen');await page.waitForSelector('#draftSave');
 assert.equal(await page.isDisabled('#draftSave'),true);
 assert.match(await page.innerText('#draftMessage'),/追加予定 1 契約（1 名）/);
-assert.match(await page.innerText('#draftRows'),/calm@example.org/);
+assert.match(await page.innerText('#draftRows'),/架空会員[\s\S]*calm@example.org/);
 assert.doesNotMatch(await page.innerText('#draftRows'),/fee@|unmatched@|704|rate@|closed@|next@/);
 assert.equal(payment.tabs.TFG_MigrationDrafts,undefined);
 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -274,6 +275,7 @@ await page.click('#draftReload');await page.click('#inviteOpen');
 assert.equal(await page.isDisabled('#transferPreview'),true);
 await page.check('#transferAll');
 await page.fill('#transferSearch','wrong@');assert.equal(await page.isDisabled('#transferPreview'),true);
+await page.fill('#transferSearch','架空');assert.match(await page.innerText('#transferRows'),/架空会員/);
 await page.fill('#transferSearch','calm@');assert.equal(await page.isChecked('#transferAll'),false);
 await page.check('#transferAll');
 await page.click('#transferPreview');await page.waitForSelector('#transferNotice.error');
@@ -281,7 +283,7 @@ await page.selectOption('#transferRows select','campaign');
 await page.fill('#transferRows input[type=date]','2026-05-28');
 await page.fill('#transferRows input[type=month]','2027-07');
 await page.click('#transferPreview');await page.waitForSelector('#transferDialog[open]');
-assert.match(await page.innerText('#confirmRows'),/2027-07/);
+assert.match(await page.innerText('#confirmRows'),/架空会員[\s\S]*2027-07/);
 assert.equal(await page.isDisabled('#transferSave'),true);
 await page.check('#transferConsent');await page.click('#transferEdit');await page.click('#transferPreview');
 await page.waitForSelector('#transferDialog[open]');assert.equal(await page.isChecked('#transferConsent'),false);
@@ -296,6 +298,7 @@ for(let n=0;n<3;n++)rows.at(-1)[5]=ctx.stripeStep_(registered,'2026-12-18',fake,
 rows.at(-1)[6]=JSON.stringify(registered);
 assert.equal(rows.at(-1)[5],'registered');
 await page.click('#transferReload');await page.waitForFunction(()=>document.querySelector('#transferRows').textContent.includes('切替待ち'));
+assert.match(await page.innerText('#transferRows'),/架空会員/);
 await page.selectOption('#transferAction','activate');
 await page.check('#transferAll');await page.click('#transferPreview');
 await page.waitForSelector('#transferNotice.error');
@@ -316,10 +319,11 @@ assert.equal(rows.at(-1)[5],'active');
 assert.doesNotMatch(await page.innerText('#transfers'),/pm_demo|cs_demo|cus_demo/);
 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
 if(process.env.TRANSFER_SCREENSHOT){
- const count=rows.length;
+ const count=rows.length,originalMembers=master.length;
  for(const [i,status] of ['registered','waiting','expired','active','queued'].entries()){
   const sample=JSON.parse(rows[count-1][6]),m=sample.migration;
   sample.email=['spring','summer','autumn','winter','maple'][i]+'@example.org';
+  master.push(['',sample.email,'ACT','カード',['青木 遥','山田 湊','松本 凪','伊藤 美緒','田中 陽向'][i]]);
   m.sourceId=String(780+i);m.sentOn='2026-12-16';
   if(status!=='active'){delete m.activatedAt;delete m.stop}
   if(!['registered','active'].includes(status)){delete m.registeredOn;delete sample.method;sample.sent=true}
@@ -333,7 +337,7 @@ if(process.env.TRANSFER_SCREENSHOT){
  await page.setViewportSize({width:1060,height:735});await page.click('#transferReload');
  await page.waitForFunction(()=>document.querySelectorAll('#transferRows tr').length===6);
  await page.screenshot({path:process.env.TRANSFER_SCREENSHOT});
- rows.length=count;await page.setViewportSize({width:850,height:700});
+ rows.length=count;master.length=originalMembers;await page.setViewportSize({width:850,height:700});
 }
 rows.pop();
 await page.click('#transferBack');

@@ -116,7 +116,7 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 <div class="line" id="filters" hidden>
 <label id="viewBox" hidden>表示<select id="view"><option value="rows">契約ごとの判定</option><option value="diff">前回との差分</option></select></label>
 <label id="filterBox">判定<select id="filter"></select></label>
-<label>検索<input type="search" id="search" placeholder="メール・契約番号・理由"></label>
+<label>検索<input type="search" id="search" placeholder="氏名・メール・契約番号・理由"></label>
 <small id="count"></small>
 <button type="button" id="openCoverage" hidden>請求予定との照合</button>
 <button type="button" id="openAudit" hidden>切替前点検を開く</button>
@@ -129,13 +129,13 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 <small id="coverageNote"></small>
 <div class="line">
 <label>確認項目<select id="coverageFilter"></select></label>
-<label>検索<input type="search" id="coverageSearch" placeholder="メール・契約番号・マスター行"></label>
+<label>検索<input type="search" id="coverageSearch" placeholder="氏名・メール・契約番号・マスター行"></label>
 <small id="coverageCount" role="status"></small>
 <button type="button" id="coverageExport">表示分の確認用CSV</button>
 </div>
 <div id="coverageTable"><table>
 <colgroup><col style="width:14%"><col style="width:25%"><col style="width:16%"><col style="width:17%"><col style="width:28%"></colgroup>
-<thead><tr><th>区分・契約</th><th>契約メール・照合行</th><th>契約の次回日<br>直近カード実績</th><th>請求一覧の予定</th><th>確認事項</th></tr></thead>
+<thead><tr><th>区分・契約</th><th>契約氏名・メール・照合行</th><th>契約の次回日<br>直近カード実績</th><th>請求一覧の予定</th><th>確認事項</th></tr></thead>
 <tbody id="coverageRows"></tbody></table></div>
 <small>同じメールの会費とロッカーは1人・2契約です。会員マスターだけの行には登録メールを表示しません。CSVは請求明細ごとに出力し、契約メールを含みます。</small>
 </section>
@@ -145,14 +145,14 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 <small id="auditNote"></small>
 <div class="line">
 <label>点検区分<select id="auditTier"></select></label>
-<label>検索<input id="auditSearch" type="search" placeholder="メール・契約番号・理由"></label>
+<label>検索<input id="auditSearch" type="search" placeholder="氏名・メール・契約番号・理由"></label>
 <small id="auditCount" role="status"></small>
 <button type="button" id="auditExport">表示分の確認用CSV</button>
 <button type="button" id="draftOpen">移行下書きの確認（全件）</button>
 </div>
 <div id="auditScroll"><table>
 <colgroup><col style="width:13%"><col style="width:23%"><col style="width:14%"><col style="width:34%"><col style="width:16%"></colgroup>
-<thead><tr><th>区分・契約</th><th>メール・商品</th><th>次回予定日</th><th>確認事項と照合結果</th><th>直近3回の実績</th></tr></thead>
+<thead><tr><th>区分・契約</th><th>契約氏名・メール・商品</th><th>次回予定日</th><th>確認事項と照合結果</th><th>直近3回の実績</th></tr></thead>
 <tbody id="auditRows"></tbody></table></div>
 <small>実績は次回予定日の前3か月、各月27日予定分。― は該当するカード入金なし。CSVにはメールを含みます。次回金額・旧請求停止・同意は別途確認してください。</small>
 </section>
@@ -163,12 +163,12 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 K・M〜Q 列を記入して再点検してください。L 列の停止確認日はカード再登録後、旧請求停止を確認してから記入します。</small>
 <div id="draftDetails" hidden>
 <div class="line">
-<label>状態<select id="draftFilter"></select></label><label>検索<input type="search" id="draftSearch" placeholder="メール・契約番号・理由"></label>
+<label>状態<select id="draftFilter"></select></label><label>検索<input type="search" id="draftSearch" placeholder="氏名・メール・契約番号・理由"></label>
 <small id="draftCount"></small>
 <button type="button" id="draftReload">下書きを再点検</button><button type="button" id="inviteOpen" hidden>再登録案内を準備</button></div>
 <div id="draftTable"><table>
 <colgroup><col style="width:14%"><col style="width:25%"><col style="width:16%"><col style="width:12%"><col style="width:33%"></colgroup>
-<thead><tr><th>状態・台帳行</th><th>契約・登録メール</th><th>旧次回予定日</th><th>実績額</th><th>切替予定・確認事項</th></tr></thead>
+<thead><tr><th>状態・台帳行</th><th>契約・氏名・登録メール</th><th>旧次回予定日</th><th>実績額</th><th>切替予定・確認事項</th></tr></thead>
 <tbody id="draftRows"></tbody></table></div>
 <footer id="draftActions" hidden>
 <label><input id="draftConfirm" type="checkbox"><span id="draftConsent"></span></label>
@@ -193,7 +193,7 @@ K・M〜Q 列を記入して再点検してください。L 列の停止確認�
 <option value="invite" hidden>カード再登録案内</option></select></label>
 <label>商品<select id="transferProduct"><option value="">すべて</option><option>会費</option><option>ロッカー</option></select></label>
 <label id="stageLabel">進捗<select id="transferStage"></select></label>
-<label>検索<input type="search" placeholder="メール・契約番号" id="transferSearch"></label>
+<label>検索<input type="search" placeholder="氏名・メール・契約番号" id="transferSearch"></label>
 <small id="transferCount"></small></div>
 <details id="transferFiles" hidden>
 <summary>停止後のCSVを選択</summary>
@@ -207,14 +207,14 @@ K・M〜Q 列を記入して再点検してください。L 列の停止確認�
 </div></details>
 <div id="transferScroll"><table>
 <thead><tr><th id="selection"><input type="checkbox" id="transferAll" aria-label="表示分を選択"></th>
-<th>進捗・台帳行</th><th>商品・旧契約番号 / 登録メール</th><th id="termsHeading">契約条件</th><th>初回予定</th><th id="stepHeading">案内・登録</th></tr></thead>
+<th>進捗・台帳行</th><th>氏名・メール / 商品・旧契約番号</th><th id="termsHeading">契約条件</th><th>初回予定</th><th id="stepHeading">案内・登録</th></tr></thead>
 <tbody id="transferRows"></tbody></table></div>
 </fieldset>
 <div id="transferNotice" role="status"></div>
 <footer id="transferActions" hidden><small id="transferGuidance"></small><button id="transferPreview" disabled>選択内容を確認</button></footer>
 <dialog id="transferDialog">
 <h3 id="confirmTitle"></h3><p id="confirmSummary"></p>
-<div id="confirmScroll"><table><thead><tr><th>登録メール・契約番号</th><th>商品・プラン</th><th>初回決済日</th><th>初回予定額</th></tr></thead><tbody id="confirmRows"></tbody></table></div>
+<div id="confirmScroll"><table><thead><tr><th>氏名・メール・契約番号</th><th>商品・プラン</th><th>初回決済日</th><th>初回予定額</th></tr></thead><tbody id="confirmRows"></tbody></table></div>
 <label><input type="checkbox" id="transferConsent"><span id="transferConsentText"></span></label>
 <footer><button id="transferEdit">戻って修正</button><button id="transferSave" disabled>確定する</button></footer>
 </dialog>
@@ -249,7 +249,7 @@ function done(msg,error=false){$('button').disabled=false;$('#summary').classNam
 function clearResults(){
  coverageRows=[];coverageShown=[];$('#coverageRows').replaceChildren();$('#coveragePanel').hidden=true;
  $('#openCoverage').hidden=true;$('#coverageSummary').hidden=true;
- serial++;draftSource=null;resetDraft();$('#draftPanel').hidden=true;audit=[];shown=[];$('#auditRows').replaceChildren();$('#auditSearch').value='';
+ contractNames.clear();serial++;draftSource=null;resetDraft();$('#draftPanel').hidden=true;audit=[];shown=[];$('#auditRows').replaceChildren();$('#auditSearch').value='';
  $('form').hidden=false;$('#auditPanel').hidden=true;$('#mainResults').hidden=false;$('#openAudit').hidden=true;
  result=[];changes=null;$('table').replaceChildren();$('#filters').hidden=true;
  $('#options').replaceChildren();$('#checks').hidden=true;$('#apply').disabled=true;
@@ -297,7 +297,7 @@ function list(){
  $('#filterBox').hidden=diff;$('#checks').hidden=diff||!$('#options').childElementCount;
  const filter=diff?'':$('#filter').value,search=$('#search').value.trim().toLowerCase();
  const labels=diff?['契約番号','変更項目','前回の次回決済日','今回の次回決済日']:header;
- const selected=(diff?changes:result).filter(r=>(!filter||(filter==='overlap'?overlap(r):r[1]===filter))&&(!search||r.some(v=>String(v).toLowerCase().includes(search))));
+ const selected=(diff?changes:result).filter(r=>(!filter||(filter==='overlap'?overlap(r):r[1]===filter))&&(!search||(!diff&&nameMatches(contractNames.get(r[0]),search))||r.some(v=>String(v).toLowerCase().includes(search))));
  $('#count').textContent=selected.length+' 件';$('table').replaceChildren();$('#scroll').scrollTop=0;
  const tr=$('table').createTHead().insertRow();for(const value of labels){const th=document.createElement('th');th.textContent=value;tr.append(th)}
  const body=document.createElement('tbody');
@@ -306,9 +306,14 @@ function list(){
  }
  $('table').append(body);
 }
-// Keep the address in the local dialog. The server returns only contract
+// Keep the CSV name and address in the local dialog. The server returns only contract
 // references, scheduled dates, amounts, and the reasons for each check.
 let audit=[],shown=[],auditDate='';
+const contractNames=new Map();
+const findKey=v=>String(v??'').normalize('NFKC').replace(/\s+/g,'').toLowerCase();
+const nameMatches=(name,query)=>!!name&&findKey(name).includes(findKey(query));
+const whoText=r=>[r.name||({duplicate:'氏名要確認（メール重複）',blank:'氏名未登録',
+ unavailable:'氏名を取得できません',unset:'氏名未連携'})[r.nameStatus]||'氏名未照合',r.email].filter(Boolean).join('\n');
 const tiers=['優先確認','移行保留','個別照合','直近3回一致'];
 function auditText(r){
  const lines=[r.reason,...r.flags].filter(Boolean);
@@ -356,7 +361,7 @@ function setupCoverage(data,emails){
   return;
  }
  const t=view.totals;
- coverageRows=view.rows.map(r=>({...r,email:emails.get(r.id)||''}));
+ coverageRows=view.rows.map(r=>({...r,name:contractNames.get(r.id)||'',email:emails.get(r.id)||''}));
  const rank=r=>Math.min(important.length,...r.tags.map(v=>important.includes(v)?important.indexOf(v):important.length));
  coverageRows.sort((a,b)=>rank(a)-rank(b)||a.id.localeCompare(b.id));
  panel.textContent='請求予定の継続契約　'+t.members+' 名（カード '+t.card+' 名 ／ 口座振替 '+t.bank+' 名）　追加確認のカード '+t.extraMembers+' 名　実績3回一致後の金額差 '+t.price+' 件　マスター要確認 '+t.unmatched+' 行';
@@ -385,14 +390,14 @@ function listCoverage(){
  const filter=$('#coverageFilter').value,key=$('#coverageSearch').value.toLowerCase().trim();
  for(const btn of $('#coverageNumbers').children)btn.classList.toggle('current',btn.dataset.filter===filter);
  coverageShown=coverageRows.filter(r=>(!filter||r.tags.includes(filter))&&
-  (!key||[r.id,r.email,r.kind,r.method,...r.issues,...r.lines,...r.bills.map(b=>b.bill)].some(v=>String(v).toLowerCase().includes(key))));
+  (!key||nameMatches(r.name,key)||[r.id,r.email,r.kind,r.method,...r.issues,...r.lines,...r.bills.map(b=>b.bill)].some(v=>String(v).toLowerCase().includes(key))));
  $('#coverageCount').textContent=coverageShown.length+' 行';$('#coverageExport').disabled=!coverageShown.length;
  const body=$('#coverageRows');body.replaceChildren();$('#coverageTable').scrollTop=0;
  const yen=n=>n==null?'―':n.toLocaleString('ja-JP')+'円';
  for(const r of coverageShown){
   const tr=body.insertRow();if(r.issues.length)tr.className='warn';
   const schedule=r.bills.map(b=>b.due+'\n'+yen(b.amount)+(b.status?'（'+b.status+'）':'')).join('\n');
-  const who=[r.email,r.lines.length?'マスター '+r.lines.join('、')+' 行目':''].filter(Boolean).join('\n');
+  const who=[r.name,r.email,r.lines.length?'マスター '+r.lines.join('、')+' 行目':''].filter(Boolean).join('\n');
   const info=[r.end?'終了日 '+r.end:'',...r.issues].filter(Boolean);
   const label=r.tags.includes('カード追加')?'追加確認':r.tags.includes('下書き金額差')?'予定額相違':r.id?r.method:r.tags[0];
   for(const text of [label+'\n'+[r.kind,r.id].join(' '),who||'―',(r.next||'―')+'\n'+yen(r.reference),schedule||'―',
@@ -414,7 +419,7 @@ $('#coverageExport').onclick=()=>{
 };
 function setupAudit(data,emails){
  auditDate=$('#asof').value;
- audit=(data.audit||[]).map(r=>({...r,email:emails.get(r.id)||''})).sort((a,b)=>
+ audit=(data.audit||[]).map(r=>({...r,name:contractNames.get(r.id)||'',email:emails.get(r.id)||''})).sort((a,b)=>
   tiers.indexOf(a.tier)-tiers.indexOf(b.tier)||a.next.localeCompare(b.next)||a.id.localeCompare(b.id));
  $('#openAudit').hidden=!audit.length;$('#openAudit').disabled=false;
  $('#draftOpen').disabled=!data.coverage||!data.leaveChecked||!data.withdrawalsChecked;
@@ -434,7 +439,7 @@ function setupAudit(data,emails){
 }
 function listAudit(){
  const tier=$('#auditTier').value,key=$('#auditSearch').value.trim().toLowerCase();
- shown=audit.filter(r=>(!tier||tier===r.tier)&&(!key||[r.email,r.kind,r.id,r.next,auditText(r)].some(v=>v.toLowerCase().includes(key))));
+ shown=audit.filter(r=>(!tier||tier===r.tier)&&(!key||nameMatches(r.name,key)||[r.email,r.kind,r.id,r.next,auditText(r)].some(v=>v.toLowerCase().includes(key))));
  $('#auditCount').textContent=shown.length+' 件';$('#auditExport').disabled=!shown.length;
  const body=$('#auditRows');body.replaceChildren();$('#auditScroll').scrollTop=0;
  for(const r of shown){
@@ -442,7 +447,7 @@ function listAudit(){
   if(r.tier==='優先確認')tr.className='urgent';
   const lines=r.recent.map(m=>m.due.slice(2,7).replace('-','/')+'　'+
     (m.count>1?'複数':m.amount==null?'―':m.amount.toLocaleString('ja-JP')+'円')).join('\n');
-  for(const v of [r.tier+'\n'+r.id,r.email+'\n'+r.kind,r.next,auditText(r),lines])tr.insertCell().textContent=v;
+  for(const v of [r.tier+'\n'+r.id,whoText(r)+'\n'+r.kind,r.next,auditText(r),lines])tr.insertCell().textContent=v;
  }
 }
 $('#openAudit').onclick=()=>{$('form').hidden=true;$('#mainResults').hidden=true;$('#auditPanel').hidden=false;listAudit()};
@@ -467,7 +472,7 @@ function resetDraft(){
 function draftList(){
  const filter=$('#draftFilter').value,query=$('#draftSearch').value.trim().toLowerCase();
  const rows=draftView.items.filter(r=>(!filter||filter===r.status)&&
-  (!query||[r.id,r.email,r.kind,...r.issues].some(v=>v.toLowerCase().includes(query))));
+  (!query||nameMatches(r.name,query)||[r.id,r.email,r.kind,...r.issues].some(v=>v.toLowerCase().includes(query))));
  $('#draftCount').textContent=rows.length+' 件を表示';
  $('#draftTable').scrollTop=0;
  const body=$('#draftRows');body.replaceChildren();
@@ -477,7 +482,7 @@ function draftList(){
   const plan=[r.through?'支払済み '+r.through+' まで':'',r.first?'初回 '+r.first+'（'+r.service+' 分）':'',
    r.price?'切替後 '+r.price.toLocaleString('ja-JP')+'円':''].filter(Boolean);
   const note=plan.concat(r.canInvite?'再登録案内が可能。旧請求の停止は登録後':r.issues.join('・')||(r.status==='追加予定'?'確認欄は空欄で保存':'入力内容に矛盾なし。課金は未承認')).join('\n');
-  for(const v of [r.status+(r.line?'\n'+r.line+' 行目':''),r.kind+'　'+r.id+'\n'+r.email,r.next,
+  for(const v of [r.status+(r.line?'\n'+r.line+' 行目':''),r.kind+'　'+r.id+(r.email?'\n'+whoText(r):''),r.next,
      r.amount?r.amount.toLocaleString('ja-JP')+'円':'―',note])tr.insertCell().textContent=v;
   if(r.oldDue){
    const button=document.createElement('button');button.type='button';button.textContent='期限を過ぎた下書きを更新';
@@ -522,7 +527,7 @@ function draftRequest(save){
    return;
   }
   const emails=new Map(audit.map(r=>[r.id,r.email]));
-  draftView={...data,items:data.items.map(r=>({...r,email:r.status==='再照合'?'':emails.get(r.id)||''}))};
+  draftView={...data,items:data.items.map(r=>({...r,name:r.status==='再照合'?'':contractNames.get(r.id)||'',email:r.status==='再照合'?'':emails.get(r.id)||''}))};
   msg.textContent=data.asOf+' 基準　カード請求予定 '+data.card+' 名　／　追加確認 '+data.extra+' 契約・直近3回と予定額の相違 '+data.price+' 契約は追加対象外'+
    '\n一次点検 '+data.total+' 契約のうち請求予定も一致 '+data.matched+' 件　／　再照合 '+data.held+' 件'+
    '\n追加予定 '+data.add+' 契約（'+data.members+' 名）　会費 '+(data.add-data.locker)+' 件・ロッカー '+data.locker+' 件　／　保存済み　確認待ち '+data.pending+' 件・入力点検済 '+data.checked+' 件';
@@ -567,8 +572,10 @@ $('#view').onchange=()=>{$('#search').value='';list()};
 $('#filter').onchange=list;$('#search').oninput=list;
 function render(data,emails){
  result=data.result;const c=data.counts,a=data.review;
- // Show the address already in the local CSV. Differences stay anonymous.
+ // Display the name from this CSV only on its provider contract. Differences stay anonymous.
  if(c){
+  for(const row of (draftSource?.allContracts||draftSource?.contracts||[]).slice(1))
+   contractNames.set(row[0],row[2]);
   showChecks(data.proposals||[],emails);
   setupAudit(data,emails);setupCoverage(data,emails);
   const urgent=new Set(audit.filter(r=>r.tier==='優先確認').map(r=>r.id));
@@ -576,14 +583,14 @@ function render(data,emails){
    const copy=row.slice();
    if(row[5]==='重複確認済（移行照合のみ）')copy[2]=row[5];
    if(urgent.has(row[0]))copy[2]=['切替前に優先確認',copy[2]].filter(Boolean).join('・');
-   copy[5]=emails.get(row[0])||'';
+   copy[5]=[contractNames.get(row[0]),emails.get(row[0])].filter(Boolean).join('　');
    return copy;
   });
  }
  $('table').className=c?'':'legacy';
  changes=data.changes??null;
  $('#viewBox').hidden=changes===null;$('#view').value='rows';
- header=c?['契約番号','判定','確認事項','商品区分','次回日','契約メール','直近成功日','実績額']:['登録メール','判定','確認事項'];
+ header=c?['契約番号','判定','確認事項','商品区分','次回日','契約氏名・メール','直近成功日','実績額']:['登録メール','判定','確認事項'];
  const categories=['要確認','カード移行候補','口座振替を維持','単発・対象外'];
  const counts=categories.map(k=>[k,result.filter(r=>r[1]===k).length]).filter(r=>r[1]);
  $('#filter').replaceChildren(new Option('全件',''));$('#search').value='';
@@ -701,7 +708,7 @@ function transferList(){
  const action=transferAction(),invite=action==='invite',q=$('#transferSearch').value.trim().toLowerCase();
  const product=$('#transferProduct').value,stage=$('#transferStage').value;
  transferSelection=transferRows.filter(r=>(!action||invite||r.actions.includes(action)) &&
-  (!product||product===r.kind) && (action||!stage||stage===r.stage) && (!q||[r.email,r.id].some(v=>v?.includes(q))));
+  (!product||product===r.kind) && (action||!stage||stage===r.stage) && (!q||nameMatches(r.name,q)||[r.email,r.id].some(v=>v?.includes(q))));
  // A filter change clears every selection, including rows no longer visible.
  for(const r of transferRows)r.checked=false;
  const body=$('#transferRows');body.replaceChildren();$('#transferScroll').scrollTop=0;
@@ -713,7 +720,7 @@ function transferList(){
    cb.onchange=()=>{r.checked=cb.checked;transferCount()};select.append(cb);
   }
   tr.insertCell().textContent=(invite?'案内可能':r.stage)+'\n'+r.line+' 行目';
-  tr.insertCell().textContent=r.id?r.kind+'　'+r.id+'\n'+r.email:'―';
+  tr.insertCell().textContent=r.id?whoText(r)+'\n'+r.kind+'　'+r.id:'―';
   const terms=tr.insertCell();
   if(invite)transferPlan(terms,r);
   else terms.textContent=[r.plan,r.loyalty?'長期 '+r.loyalty+'〜':'',r.stage==='決済実績あり'?'次回 '+r.due+'\n'+transferMoney(r.amount):''].filter(Boolean).join('\n');
@@ -804,7 +811,7 @@ $('#transferPreview').onclick=async()=>{
    const box=$('#confirmRows');box.replaceChildren();
    for(const r of items){
     const tr=box.insertRow();
-    for(const value of [r.email+'\n'+r.id,r.kind+' / '+r.plan+(r.loyalty?'\n長期 '+r.loyalty+'〜':''),r.first,transferMoney(r.price)])
+    for(const value of [whoText(r)+'\n'+r.id,r.kind+' / '+r.plan+(r.loyalty?'\n長期 '+r.loyalty+'〜':''),r.first,transferMoney(r.price)])
      tr.insertCell().textContent=value;
    }
    $('#transferConsentText').textContent=action==='activate'?'旧請求の停止と対象月を確認し、予定日からの自動決済を承認します。':

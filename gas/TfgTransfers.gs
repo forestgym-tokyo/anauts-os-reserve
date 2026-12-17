@@ -218,6 +218,7 @@ function tfgTransferList() {
       items.push({line:i+1,id:'',stage:'要確認',actions:[],note:'台帳の契約情報を確認'});
     }
   }
+  tfgDisplayMemberNames_(items,p);
   return {items,today,mode:p.getProperty('ANAUTS_STRIPE_MODE')};
 }
 
@@ -279,11 +280,13 @@ function tfgTransferBatch_(input) {
     items.push(tfgTransferItem_(s,i,status,'',today));
   }
   const token=tfgScheduleToken_([book.getId(),user,today,config,action,built?.view.token,entries]);
-  return {sheet,rows,entries,user,today,view:{items,action,mode:config.mode,token}};
+  return {sheet,rows,entries,user,today,p,view:{items,action,mode:config.mode,token}};
 }
 
 function tfgTransferPreview(input) {
-  return tfgTransferBatch_(input).view;
+  const {view,p}=tfgTransferBatch_(input);
+  tfgDisplayMemberNames_(view.items,p);
+  return view;
 }
 
 function tfgTransferSave(input) {

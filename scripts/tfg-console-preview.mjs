@@ -56,7 +56,17 @@ function sample(ctx){
     }
     add(alias,status,s,locker);
   }
-  return ctx.tfgConsoleSnapshot_(rows,today,rates,'test');
+  // Fictional people. Both products for akari must resolve to the same person.
+  const members={
+    haru:'青木 遥',minato:'山田 湊',aoi:'小林 葵',sora:'木村 空',akari:'佐藤 あかり',
+    hinata:'田中 陽向',rei:'清水 怜',yuki:'石井 優希',kaede:'中村 楓',ren:'山本 蓮',
+    nagi:'松本 凪',sumire:'高橋 すみれ',itsuki:'渡辺 樹',kohaku:'加藤 琥珀',
+    mio:'伊藤 美緒',riku:'佐々木 陸',kaoru:'鈴木 薫',chihiro:'林 千尋',aoba:'原田 青葉'
+  };
+  const snapshot=ctx.tfgConsoleSnapshot_(rows,today,rates,'test');
+  ctx.tfgJoinMemberNames_(snapshot.records,Object.keys(members).map(k=>[k+'@example.org']),
+    Object.values(members).map(name=>[name]));
+  return snapshot;
 }
 
 export function buildTfgPreview(){

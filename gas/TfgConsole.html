@@ -57,7 +57,12 @@ td b{font-size:13px}td.money{font-weight:650;font-size:14px}td.money,th.money{te
 td.open,th.open{padding-left:0;width:36px;text-align:right}
 tr[data-line]{cursor:pointer}tr[data-line]:hover,tr[data-line]:focus-within{background:#f3faf8}
 td.open button{background:none;min-height:28px;padding:3px;border:0;color:#7890a1}
-.product{font-size:12px;color:#3d5164}.address{overflow-wrap:anywhere;white-space:normal;min-width:145px;max-width:340px;font-weight:600}
+.product{font-size:12px;color:#3d5164}.address{overflow-wrap:anywhere;white-space:normal;min-width:145px;max-width:340px}
+.address b{font-size:14px;letter-spacing:.02em}.address small{font-size:12px}
+.address .unresolved{color:var(--gold);font-weight:500;font-size:12px}
+#detailBody .mail{font-size:14px;color:#405a71;margin-bottom:8px;overflow-wrap:anywhere}
+#grid td.product{white-space:normal;min-width:94px;max-width:245px;overflow-wrap:anywhere}
+#grid td.product small{font-weight:400}
 footer{border-top:1px solid var(--line);padding:12px 18px;color:var(--quiet);font-size:12px;flex-wrap:wrap}
 footer button{min-height:29px;padding:4px 8px}.empty{padding:52px 24px;text-align:center;border-top:1px solid var(--line)}
 .empty p{font-size:13px;color:var(--quiet);margin:7px auto 18px}
@@ -91,7 +96,7 @@ dialog::backdrop{background:#1026376e}#detail .bar{position:sticky;top:0;backgro
  #grid thead{display:none}#grid tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:13px 15px;border-top:1px solid var(--line)}
  #grid td{display:block;padding:0;border:0;align-self:center}#grid .address{grid-area:1/1;min-width:0}#grid .money{grid-area:1/2}
  #grid .date{grid-area:2/1;color:var(--quiet);font-size:12px}#grid .status{grid-area:2/2;text-align:right}
- #grid td.product{grid-area:3/1;white-space:normal}#grid .open{grid-area:3/2;height:22px}
+ #grid td.product{grid-area:3/1;min-width:0;max-width:none;white-space:normal}#grid td.product small{display:inline}#grid td.product small:before{content:" ・ "}#grid .open{grid-area:3/2;height:22px}
  #grid .open button{min-height:22px}#quote{grid-template-columns:1fr}.block{padding:15px}
  .compact td,.compact th,#detail td,#detail th{font-size:11px;padding:8px 5px}
  .compact td:nth-child(3){min-width:62px}.title .actions{width:100%;justify-content:space-between}.bar{padding:13px}
@@ -170,15 +175,15 @@ dialog::backdrop{background:#1026376e}#detail .bar{position:sticky;top:0;backgro
 <div class="panel">
 <div class="bar"><h2><span id="listTitle">決済明細</span><span id="filtered" aria-live="polite"></span></h2>
 <div class="group">
-<label class="search"><span data-icon="search"></span><input id="query" type="search" aria-label="登録メールで検索" placeholder="登録メールで検索" autocomplete="off"></label>
+<label class="search"><span data-icon="search"></span><input id="query" type="search" aria-label="氏名・メールで検索" placeholder="氏名・メールで検索" autocomplete="off"></label>
 <select id="product" aria-label="商品"><option value="">全商品</option><option>会費</option><option>ロッカー</option></select>
 <select id="status" aria-label="状態"></select>
-<button id="export"><span data-icon="download"></span>CSV</button>
+<button id="export" title="氏名・登録メールを含む表示対象のCSVを保存"><span data-icon="download"></span>CSV</button>
 </div></div>
 <div class="tableWrap"><table id="grid"><thead></thead><tbody></tbody></table></div>
 <div class="empty" id="blank" hidden><h3></h3><p></p><button id="clearFilters">条件をクリア</button></div>
 <footer><span id="result"></span><div class="row"><button id="before" aria-label="前のページ"><span data-icon="left"></span></button><span id="page"></span><button id="after" aria-label="次のページ"><span data-icon="right"></span></button></div></footer>
-</div><p class="hint" id="note"></p>
+</div><p class="hint" id="note"></p><p class="hint">CSVには氏名と登録メールが含まれます。</p>
 </section>
 <section id="quote" hidden>
 <form id="calc" class="panel block">
@@ -226,7 +231,7 @@ const offset=(month,n)=>{const [y,m]=month.split('-').map(Number);return new Dat
 const sum=list=>list.reduce((v,r)=>v+(r.amount||0),0);
 const views={
  month:['決済状況','決済明細','契約上の決済日で集計。決済済みは返金・手数料の控除前です。'],
- contracts:['契約一覧','契約一覧','メールと商品ごとに表示。選択すると決済履歴と今後の予定を確認できます。'],
+ contracts:['契約一覧','契約一覧','氏名・登録メールで検索できます。選択すると決済履歴と今後の予定を確認できます。'],
  alerts:['要対応','確認が必要な契約','再決済や本人認証、期限切れ、台帳の不一致などを表示します。'],
  transfers:['移行管理','月額パンダからの移行','カード再登録と旧請求停止の確認後に切替を承認します。'],
  quote:['会費試算','','条件を変更して決済予定を確認できます。契約登録や請求は行いません。'],
@@ -301,11 +306,17 @@ function resetFilter(){
  el('product').value='';el('status').value='';el('query').value='';
  all('.tile').forEach(b=>b.setAttribute('aria-pressed','false'));
 }
+function memberName(r){
+ return r.name||({duplicate:'氏名要確認（メール重複）',blank:'氏名未登録',unavailable:'氏名を取得できません',
+  unset:'氏名未連携',missing:'氏名未照合'})[r.nameStatus]||'氏名未照合';
+}
+const nameKey=s=>String(s||'').normalize('NFKC').replace(/\s+/g,'').toLowerCase();
 function applyFilters(){
  const key=document.querySelector('.tile[aria-pressed=true]')?.dataset.filter;
- const q=el('query').value.trim().toLowerCase(),prod=el('product').value,status=el('status').value;
+ const q=el('query').value.trim().toLowerCase(),nameQuery=nameKey(q),prod=el('product').value,status=el('status').value;
  matched=rows.filter(x=>{
-  if(!x.r.email.includes(q)||prod&&x.r.product!==prod||status&&x.status!==status)return false;
+  if(!x.r.email.includes(q)&&!nameKey(x.r.name).includes(nameQuery))return false;
+  if(prod&&x.r.product!==prod||status&&x.status!==status)return false;
   if(key==='open')return ['processing','pending'].includes(x.group);
   if(key==='running')return ['active','processing'].includes(x.group);
   if(key==='auth')return x.r.note.includes('本人認証');
@@ -321,12 +332,13 @@ function drawTable(){
  el('grid').querySelector('tbody').innerHTML=part.map(x=>{
   const {r}=x,amount=r.group==='pending'&&x.group!=='paid'?'参考額':x.group==='alert'?'確認中':'';
   const sub=x.group==='paid'||x.group==='due'||x.group==='none'?x.label:r.plan;
+  const info=view==='alerts'?r.note:sub;
   return '<tr data-line="'+r.line+'"><td class="date">'+day(x.date)+
    (r.retry&&x.group==='alert'?'<small>再決済 '+day(r.retry)+'</small>':x.month?'<small>'+jpMonth(x.month)+'分</small>':'')+'</td>'+
-   '<td class="address">'+e(r.email||'メール確認が必要')+'<small>'+e(sub)+'</small></td>'+
-   '<td class="product">'+e(view==='alerts'?r.note:r.product)+'</td><td class="money">'+money(x.amount)+
+   '<td class="address"><b class="'+(r.name?'':'unresolved')+'">'+e(memberName(r))+'</b><small>'+e(r.email||'メール確認が必要')+'</small></td>'+
+   '<td class="product">'+e(r.product)+(info&&info!==r.product?'<small>'+e(info)+'</small>':'')+'</td><td class="money">'+money(x.amount)+
    (amount?'<small>'+amount+'</small>':'')+'</td><td class="status">'+badge(x.group,x.status)+'</td>'+
-   '<td class="open"><button aria-label="'+e(r.email)+' の契約詳細">'+icon('right')+'</button></td></tr>';
+   '<td class="open"><button aria-label="'+e(memberName(r)+' '+r.email+' '+r.product)+' の契約詳細">'+icon('right')+'</button></td></tr>';
  }).join('');
  el('filtered').textContent=matched.length+' 件';
  el('page').textContent=(page+1)+' / '+last;
@@ -357,7 +369,8 @@ function details(line){
  const progress=r.progress?'<h3>移行の進捗</h3>'+facts([['案内送信',day(r.progress.sent)],['カード登録',day(r.progress.registered)],
   ['旧請求の停止確認',day(r.progress.stopped)],['切替承認',day(r.progress.approved)]]):'';
  const related=model.records.filter(c=>r.email&&c.email===r.email&&c.line!==r.line);
- el('detailBody').innerHTML=badge(r.group,r.status)+'<h2>'+escapeText(r.email||'登録メールを確認')+'</h2><p class="hint">'+
+ el('detailBody').innerHTML=badge(r.group,r.status)+'<h2>'+escapeText(memberName(r))+'</h2>'+
+  '<p class="mail">'+escapeText(r.email||'登録メールを確認')+'</p><p class="hint">'+
   escapeText(r.plan)+(r.transfer?'　／　月額パンダから移行':'')+'　／　台帳 '+r.line+' 行目</p>'+
   (r.note?'<p class="notice">'+escapeText(r.note)+'</p>':'')+facts(pairs)+progress+
   (related.length?'<h3>同じメールの契約</h3><div class="group">'+related.map(c=>'<button data-other="'+c.line+'">'+c.product+'　'+c.status+icon('right')+'</button>').join('')+'</div>':'')+
@@ -418,11 +431,11 @@ function render(){
  if(view==='rates'){drawRates();return}
  if(view==='quote'){if(!el('created').value)example();else calculate();return}
  rows=recordRows();
- columns=[view==='month'?'決済日':'次回基準日','登録メール',view==='alerts'?'確認事項':'商品',view==='month'?'金額':'予定額','状態'];
+ columns=[view==='month'?'決済日':'次回基準日','氏名・登録メール',view==='alerts'?'商品・確認事項':'商品・内訳',view==='month'?'金額':'予定額','状態'];
  el('listTitle').textContent=views[view][1];
  el('grid').querySelector('thead').innerHTML='<tr>'+columns.map((v,i)=>'<th class="'+(i===3?'money':'')+'">'+v+'</th>').join('')+'<th class="open"></th></tr>';
  el('note').textContent=view==='month'?'予定額は現在の契約条件に基づく見込みです。承認待ち・処理中・再決済は含みません。休会費の一括分は最初の決済月だけに計上します。':
-  view==='transfers'?'移行台帳への登録後の進捗です。口座振替は月額パンダします。':'台帳を基に表示しています。行を選択すると契約の詳細が開きます。';
+  view==='transfers'?'移行台帳への登録後の進捗です。口座振替は月額パンダで継続します。':'台帳を基に表示しています。行を選択すると契約の詳細が開きます。';
  metrics();optionsFor(rows);resetFilter();applyFilters();
 }
 function load(){
@@ -455,8 +468,8 @@ function exportRows(){
  const csvCell=value=>{
   const text=String(value??'');return '"'+(/^\s*[=+\-@]/.test(text)?"'":'')+text.replaceAll('"','""')+'"';
  };
- const data=[['決済日または次回基準日','登録メール','商品','内容','利用月','金額（円）','状態','再決済予定日'],
-  ...matched.map(x=>[x.date,x.r.email,x.r.product,x.label,x.month,x.amount,x.status,x.group==='alert'?x.r.retry:''])];
+ const data=[['決済日または次回基準日','氏名','登録メール','商品','内容','利用月','金額（円）','状態','再決済予定日'],
+  ...matched.map(x=>[x.date,x.r.name||'',x.r.email,x.r.product,x.label,x.month,x.amount,x.status,x.group==='alert'?x.r.retry:''])];
  const csv='\uFEFF'+data.map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
  a.download=(offline?'TFG_sample_':'TFG_')+view+'_'+(view==='month'?month:model.today)+'.csv';a.click();

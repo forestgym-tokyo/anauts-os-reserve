@@ -1,12 +1,12 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs'),vm=require('node:vm');
+const vm=require('node:vm');
 const {fixture,email}=require('./tfg-draft-fixture.cjs');
 const {sheet}=require('./tfg-draft-sheets.cjs');
 
 function setup(){
   const f=fixture();
-  vm.runInNewContext(fs.readFileSync('gas/TfgConsole.gs','utf8'),f.ctx);
+  delete f.props.TFG_MEMBER_MASTER_ID;
   const forbid=()=>assert.fail('no network, mail, timers or external workbooks');
   Object.assign(f.ctx,{stripeRequest_:forbid,MailApp:{sendEmail:forbid},runAnautsRecurring_:forbid});
   f.ctx.SpreadsheetApp.openById=forbid;
@@ -57,6 +57,48 @@ test('email separates locker and fees, response omits IDs, notes, URLs, secrets 
   assert.equal(JSON.stringify(f.ledger),before);
 });
 
+test('only a unique email selects a display name, for both fees and lockers, without copying other master data',()=>{
+  const f=setup(),alias='second@example.org';
+  f.addContract({address:email.toUpperCase()});
+  f.addContract({product:'LOCKER',fields:{amount:1100}});
+  f.addContract({address:alias});
+  f.addContract({address:'sample@example.org'});
+  f.addContract({address:'blank@example.org'});
+  const unlinked=f.read().records;
+  assert.ok(unlinked.every(r=>r.nameStatus==='unset'&&!r.name));
+  f.props.TFG_MEMBER_MASTER_ID='master';
+  const members=[['name','extra','email'],[' 佐藤　あかり ','private', ' '+email.toUpperCase()+' '],
+    ['佐藤 あかり','private',alias],['別人','private','unrelated@example.org'],['  ','private','blank@example.org']];
+  const master=sheet(members),ranges=[],before=JSON.stringify([members,f.ledger]);
+  f.ctx.SpreadsheetApp.openById=id=>({getSheetByName:n=>{
+    assert.equal(id,'master');assert.equal(n,'master');
+    return {...master,getRange(...args){ranges.push(args);return master.getRange(...args)}};
+  }});
+  const a=f.read().records;
+  assert.deepEqual(ranges,[[1,1,1,3],[2,3,4,1],[2,1,4,1]]);
+  assert.deepEqual(a.map(r=>r.name),['佐藤 あかり','佐藤 あかり','佐藤 あかり','','']);
+  assert.deepEqual(a.map(r=>r.nameStatus),['matched','matched','matched','missing','blank']);
+  assert.deepEqual(a.map(r=>r.email),[email,email,alias,'sample@example.org','blank@example.org']);
+  assert.doesNotMatch(JSON.stringify(a),/private|別人|unrelated/);
+  assert.equal(JSON.stringify([members,f.ledger]),before);
+  members.push(['佐藤 あかり','private',email]);
+  const b=f.read().records;
+  assert.ok(b.slice(0,2).every(r=>r.name===''&&r.nameStatus==='duplicate'));
+  assert.equal(b[2].name,'佐藤 あかり');
+  const strip=({name,nameStatus,...details})=>details;
+  for(const result of [a,b])assert.deepEqual(result.map(strip),unlinked.map(strip));
+});
+
+test('a missing or ambiguous name column, or a failed lookup, never blocks the payment view',()=>{
+  const f=setup();f.addContract();f.props.TFG_MEMBER_MASTER_ID='master';
+  for(const header of [['email'],['email','name','name'],['email','email','name'],null]){
+    f.ctx.SpreadsheetApp.openById=()=>({getSheetByName:()=>header?sheet([header,[email,'A','B']]):null});
+    const [r]=f.read().records;
+    assert.equal(r.name,'');assert.equal(r.nameStatus,'unavailable');
+    assert.equal(r.upcoming[0].amount,4950);
+  }
+});
+
 test('pending registrations, retries, duplicates, unapproved migrations and stopped contracts stay out of scheduled totals',()=>{
   const f=setup();
   for(const [i,status] of ['registered','quota','retry','expired','authentication','review','rateConsent','processing','waiting','stopped'].entries()){
@@ -102,6 +144,7 @@ test('standalone version contains only example addresses and no Stripe or Google
   const data=ctx.window.TFG_DEMO;
   assert.ok(data.records.length>12);
   assert.ok(data.records.every(r=>r.email.endsWith('@example.org')));
+  assert.ok(data.records.every(r=>r.name&&r.nameStatus==='matched'));
   const moved=data.records.filter(r=>r.transfer&&r.group==='active');
   assert.equal(moved.length,1);
   assert.equal(moved[0].progress.approved,data.today);

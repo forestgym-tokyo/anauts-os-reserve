@@ -72,9 +72,13 @@ test('batch invites stay separate by email and product, collect consent without 
   const {ledger,invite,calls,mails,state,check,apply,get,run,list,stopped}=f;
   const view=check(invite);
   assert.equal(view.items.length,2);
+  assert.ok(view.items.every(r=>r.name==='架空会員'&&r.email===email));
+  assert.ok(!('p' in view));
   for(const extra of [{confirmed:1},{token:''},{token:'wrong'}])assert.throws(()=>apply(invite,view,extra));
   assert.equal(ledger.length,1);
   assert.equal(apply(invite,view).count,2);
+  assert.ok(list().every(r=>r.name==='架空会員'&&r.email===email));
+  assert.doesNotMatch(JSON.stringify(ledger),/架空会員/);
   assert.throws(()=>apply(invite,view));assert.equal(ledger.length,3);
   assert.equal(calls.length,0);assert.equal(mails.length,0);
   assert.ok(ledger.slice(1).every(r=>!r[0] && r[4]==='MIGRATE' && r[5]==='queued'));

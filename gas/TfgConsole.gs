@@ -31,7 +31,49 @@ function tfgConsoleRead() {
   const initialized=!!book.getSheetByName('StripeContracts');
   const rows=initialized?tfgTransferLedger_(book).rows:[];
   const mode=p.getProperty('ANAUTS_STRIPE_MODE');
-  return tfgConsoleSnapshot_(rows,today,tfgRateList_(p),mode,initialized);
+  const view=tfgConsoleSnapshot_(rows,today,tfgRateList_(p),mode,initialized);
+  tfgDisplayMemberNames_(view.records,p);
+  return view;
+}
+
+// Only enrich the authorized display model. The ledger, agreement key and
+// payment state never store or depend on this name.
+function tfgJoinMemberNames_(items,addresses,names) {
+  const wanted=new Set(items.map(r=>stripeEmail_(r.email)).filter(Boolean));
+  const index=new Map();
+  for (let i=0;i<addresses.length;i++) {
+    const key=stripeEmail_(addresses[i][0]);
+    if (!wanted.has(key)) continue;
+    // Even two identical names can refer to different membership records.
+    if (index.has(key)) {index.set(key,null);continue;}
+    index.set(key,String(names[i][0]||'').replace(/[\s\u3000]+/g,' ').trim());
+  }
+  for (const item of items) {
+    const name=index.get(stripeEmail_(item.email));
+    item.name=name||'';
+    item.nameStatus=name?'matched':name===null?'duplicate':name===''?'blank':'missing';
+  }
+}
+
+function tfgDisplayMemberNames_(items,p) {
+  if (!items.some(r=>stripeEmail_(r.email))) return;
+  const masterId=p.getProperty('TFG_MEMBER_MASTER_ID');
+  if (masterId) {
+    try {
+      const master=SpreadsheetApp.openById(masterId).getSheetByName('master');
+      const headers=master.getRange(1,1,1,master.getLastColumn()).getDisplayValues()[0].map(v=>v.trim());
+      const n=master.getLastRow()-1;
+      const column=key=>{
+        const i=headers.indexOf(key);
+        if (i<0 || headers.lastIndexOf(key)!==i) throw Error('会員マスターの見出しを確認');
+        return n>0?master.getRange(2,i+1,n,1).getDisplayValues():[];
+      };
+      return tfgJoinMemberNames_(items,column('email'),column('name'));
+    } catch (_) {
+      // The payment ledger is still usable if only the display source is down.
+    }
+  }
+  for (const r of items) {r.name='';r.nameStatus=masterId?'unavailable':'unset';}
 }
 
 // Only a positive, bounded JPY amount and a calendar date enter a total.

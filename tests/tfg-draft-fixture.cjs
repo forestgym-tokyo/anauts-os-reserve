@@ -5,7 +5,7 @@ const email='sample+gym@example.org';
 const fee='レギュラー会員',locker='プライベートロッカー';
 function fixture(){
   const ctx={};
-  for (const name of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover','TfgCoverage','TfgDrafts','TfgTransfers'])
+  for (const name of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover','TfgCoverage','TfgDrafts','TfgTransfers','TfgConsole'])
     vm.runInNewContext(fs.readFileSync('gas/'+name+'.gs','utf8'),ctx);
   const ledger=[['member','email','JPY','first_date','command','status','state','error','product']];
   const book=draftBook(ledger);
