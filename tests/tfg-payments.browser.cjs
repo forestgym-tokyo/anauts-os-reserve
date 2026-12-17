@@ -108,6 +108,42 @@ await page.click('button');await page.waitForSelector('tbody td');
 assert.match(await page.innerText('tbody'),/sample@example.org/);
 assert.match(await page.innerText('tbody'),/Stripe台帳に登録あり/);
 console.log('native CSV upload, email filters, formatted CSV and data minimization OK');
+await page.selectOption('#format','panda');
+master[0].push('スタート日','初月日割り会費','クレカ登録状況','未払金');
+master[1].push('','','','FALSE');
+master.push(['','review@example.org','ACT','カード','照合会員','2026-09-03','3800','','FALSE'],
+  ['','review@example.org','ACT','カード','照合会員','2026-09-04','3610','登録済','FALSE']);
+const unchanged=JSON.stringify({master,rows});
+await upload('members','契約番号,商品,名前,開始日,終了日,次回決済日,メールアドレス\n'+
+ '300,レギュラー会員 - クレジット決済,照合会員,2026-09-04,,2026-12-27,review@example.org\n'+
+ '301,初月日割会費 - クレジット決済（単発決済）,照合会員,2026-09-04,,,review@example.org\n'+
+ '401,レギュラー会員 - 口座振替,口座会員,2025-08-03,,2026-10-27,bank@example.org\n'+
+ '402,レギュラー会員 - 口座振替,口座会員,2026-11-04,,2026-12-27,bank@example.org');
+await upload('history','請求番号,会員,契約番号,商品,支払い方法,金額,決済予定日,決済実行日,結果,返金日\n'+
+ '90,照合会員,300,レギュラー会員,クレジットカード,4950,2026-11-27,2026-11-27,成功,\n'+
+ '91,照合会員,301,初月日割会費,クレジットカード,3610,2026-09-05,2026-09-05,成功,\n'+
+ '92,口座会員,401,レギュラー会員,口座振替,5940,2026-10-27,2026-10-27,失敗,');
+await page.click('form button');await page.waitForSelector('#options input');
+assert.match(await page.innerText('#options'),/4行目.*3,610円/);
+assert.match(await page.innerText('#options'),/比較対象 3行目/);
+assert.match(await page.innerText('#summary'),/保留 1 契約/);
+assert.equal(await page.isChecked('#options input'),false);
+assert.equal(await page.isDisabled('#apply'),true);
+await page.selectOption('#filter','overlap');
+assert.equal(await page.locator('tbody tr').count(),3);
+assert.match(await page.innerText('tbody'),/失敗履歴 1件/);
+await page.check('#options input');await page.click('#apply');
+await page.waitForFunction(()=>document.querySelector('#summary').textContent.includes('移行照合に反映 1 件'));
+assert.match(await page.innerText('#summary'),/移行候補 1 契約（1 名）/);
+assert.match(await page.innerText('tbody'),/重複確認済/);
+assert.equal(await page.isChecked('#options input'),true);
+await page.uncheck('#options input');await page.click('#apply');
+await page.waitForSelector('#options input');
+assert.match(await page.innerText('#summary'),/保留 1 契約/);
+assert.equal(JSON.stringify({master,rows}),unchanged);
+await page.fill('#asof','2026-12-18');
+assert.equal(await page.isVisible('#checks'),false);
+console.log('duplicate review is reversible, preview-only, and separates bank contracts OK');
 await load('TfgRates');await page.waitForSelector('tbody input');await page.selectOption('#scope','all');await page.fill('#date','2027-06-01');
 await page.fill('#reason','テスト');await page.locator('tbody input').first().fill('5280');
 await page.click('form button');await page.waitForSelector('dialog[open]');

@@ -242,3 +242,111 @@ test('only real mailbox changes require review when comparing contract snapshots
   now[6]='test+locker@example.org';
   assert.equal(ctx.tfgPandaChanges_([now],[before])[0][1],'メール');
 });
+
+const crypto=require('node:crypto');
+ctx.Utilities={DigestAlgorithm:{},computeDigest:(_,s)=>crypto.createHash('sha256').update(s).digest(),
+  base64EncodeWebSafe:v=>v.toString('base64url')};
+function duplicateSnapshot(){
+  const initial='初月日割会費';
+  const contracts=[source(),source('310',initial,'','クレジット決済（単発決済）')];
+  const first=charge('310',initial,'40');
+  first[5]='2130';first[6]=first[7]='2026-01-02';
+  const payments=[charge(),first];
+  const records=[
+    ['email','name','status','スタート日','初月日割り会費','クレカ登録状況','未払金','note'],
+    ['','','','','','','',''],
+    [pandaMail,pandaName,'ACT','2025/12/31','2,800','','FALSE',''],
+    [' TEST@example.ORG ','試験会員','ACT','2026年1月1日','2,130','登録済','FALSE','']
+  ];
+  const ledger=[],withdrawals=new Map();
+  const compare=(decisions=[],previous=null)=>ctx.tfgPandaCompare_(contracts,payments,ctx.tfgMigrationMaster_(records),
+    ledger,asOf,withdrawals,previous,decisions);
+  return {compare,contracts,payments,records,ledger,withdrawals};
+}
+test('duplicate decisions only affect this preview, preserve true row numbers, and never authorize Stripe',()=>{
+  const {compare,records}=duplicateSnapshot();
+  const snapshot=JSON.stringify(records);
+  const initial=compare(),proposal=initial.proposals[0];
+  assert.equal(initial.review.candidates,0);
+  assert.equal(initial.review.duplicates,1);
+  assert.equal(initial.proposals.length,1);
+  assert.equal(proposal.selected.line,4);
+  assert.equal(proposal.other.line,3);
+  assert.equal(proposal.selected.amount,2130);
+  assert.equal(proposal.initial,'310');
+  assert.equal(proposal.paid,'2026-01-02');
+  assert.equal(proposal.applied,false);
+  assert.doesNotMatch(JSON.stringify(initial),/example\.org|試験/);
+  const applied=compare([proposal.token]);
+  assert.equal(applied.review.candidates,1);
+  assert.equal(applied.review.members,1);
+  assert.equal(applied.review.held,0);
+  assert.equal(applied.review.applied,1);
+  assert.equal(applied.result[0][5],'重複確認済（移行照合のみ）');
+  assert.equal(applied.result[1][1],'単発・対象外');
+  assert.equal(compare().review.held,1);
+  assert.equal(snapshot,JSON.stringify(records));
+  ctx.SpreadsheetApp={openById:()=>({getSheetByName:()=>({getDataRange:()=>({getDisplayValues:()=>records})})})};
+  assert.equal(ctx.stripeTfgActive_({email:pandaMail},{getProperty:()=>''}),false);
+  assert.throws(()=>compare(['forged']),/再度/);
+  assert.throws(()=>compare([proposal.token,proposal.token]),/重複確認/);
+  records[2][4]='2,801';
+  assert.throws(()=>compare([proposal.token]),/再度/);
+  assert.equal(compare().proposals[0].other.amount,2801);
+});
+test('mixed identities, incomplete evidence or other holds cannot be overridden using a stale choice',()=>{
+  for (const mutate of [
+    d=>d.records[2][1]='同居人',
+    d=>d.records[2][2]='退会',
+    d=>d.records[2][5]='登録済',
+    d=>d.records[3][5]='',
+    d=>d.records[2][3]='2026/1/1',
+    d=>d.records[2][4]='2130',
+    d=>d.records[2][6]='TRUE',
+    d=>d.records[2][7]='支払方法=口座振替',
+    d=>d.records[3][4]='2,135',
+    d=>d.records.push(d.records[2]),
+    d=>d.payments[0][8]='失敗',
+    d=>d.payments[1][9]='2026-02-01',
+    d=>d.payments[1][4]='手動',
+    d=>d.payments[1][7]='2026-01-03',
+    d=>d.payments[1][1]='別人',
+    d=>d.payments[1][3]='パーソナル',
+    d=>d.payments.push(['55',...d.payments[1].slice(1)]),
+    d=>d.payments.pop(),
+    d=>d.contracts[1][6]='someone@example.org',
+    d=>d.contracts[1][3]='2026-02-01',
+    d=>d.contracts.push(['311',...d.contracts[1].slice(1)]),
+    d=>d.ledger.push([pandaMail,'active','MEMBERSHIP']),
+    d=>d.withdrawals.set(pandaMail,'2026-12-31'),
+    d=>d.contracts.push(source('410',product,'2026-10-27','口座振替'))
+  ]){
+    const d=duplicateSnapshot(),token=d.compare().proposals[0].token;
+    mutate(d);
+    const after=d.compare();
+    assert.equal(after.proposals.length,0,String(mutate));
+    assert.equal(after.review.candidates,0,String(mutate));
+    assert.throws(()=>d.compare([token]),/再度/);
+  }
+  const d=duplicateSnapshot(),prior=d.contracts.map(r=>r.slice());
+  prior[1][3]='2025-12-31';
+  assert.equal(d.compare([],prior).proposals.length,0);
+});
+test('old and new debit contracts with the same email stay on Panda, their issues are separate',()=>{
+  const old=source('201',product,'2026-09-27','口座振替');
+  const fresh=source('202',product,'2026-12-27','口座振替');
+  fresh[6]=' TEST@EXAMPLE.org ';
+  const failed=charge('201');failed[4]='口座振替';failed[8]='失敗';
+  const res=preflight([old,fresh],[failed]);
+  assert.equal(res.counts.bank,2);
+  assert.equal(res.review.bankGroups,1);
+  assert.equal(res.review.candidates,0);
+  assert.equal(res.review.held,0);
+  assert.ok(res.result.every(r=>r[1]==='口座振替を維持'));
+  assert.match(res.result[0][2],/202.*失敗履歴 1件.*過去/);
+  assert.match(res.result[1][2],/201.*履歴なし/);
+  assert.equal(preflight([source(),old]).review.candidates,0);
+  const locker=source('321','プライベートロッカー','2026-12-27','口座振替');
+  assert.equal(preflight([source(),locker]).review.bankGroups,0);
+  assert.equal(preflight([source(),locker]).review.candidates,1);
+});

@@ -13,6 +13,11 @@ td:nth-child(3){white-space:normal;min-width:120px}th{background:#edf3f7;positio
 p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:tabular-nums}
 .line{display:flex;align-items:end;gap:10px;flex-wrap:wrap}#files{align-items:stretch}
 #scroll{max-height:305px;overflow:auto}small{color:#496778}#summary.error{background:#fff1e8;color:#8c3700}
+#checks{padding:10px 12px;margin:10px 0;border:1px solid #b2c7d0;border-radius:8px}
+#checks h3{margin:0;font-size:14px}#checks button{padding:5px 12px}
+#options{max-height:160px;overflow:auto}#options label{display:block;font-size:13px;overflow-wrap:anywhere;cursor:pointer}
+#options label+label{border-top:1px solid #dee7ed;padding-top:6px}
+#options small{display:block;padding-left:23px}#options input{accent-color:#006d60;vertical-align:middle}
 [hidden]{display:none!important}
 </style>
 <form>
@@ -28,6 +33,11 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 <small id="info"></small>
 </form>
 <p id="summary" role="status">照合のみ。請求・通知・台帳への書き込みはありません。口座振替は月額パンダで継続します。</p>
+<section id="checks" hidden>
+<div class="line"><h3>メール重複の確認</h3><small>今回の移行照合だけに反映します。マスターの重複が解消するまで決済は保留です。</small></div>
+<div id="options"></div>
+<button type="button" id="apply" disabled>選択を反映して再照合</button>
+</section>
 <div class="line" id="filters" hidden>
 <label id="viewBox" hidden>表示<select id="view"><option value="rows">契約ごとの判定</option><option value="diff">前回との差分</option></select></label>
 <label id="filterBox">判定<select id="filter"></select></label>
@@ -63,6 +73,7 @@ configure();
 function done(msg,error=false){$('button').disabled=false;$('#summary').className=error?'error':'';$('#summary').textContent=msg}
 function clearResults(){
  serial++;result=[];changes=null;$('table').replaceChildren();$('#filters').hidden=true;
+ $('#options').replaceChildren();$('#checks').hidden=true;$('#apply').disabled=true;
  done('照合のみ。請求・通知・台帳への書き込みはありません。');
 }
 $('form').oninput=e=>{clearResults();if(e.target.id==='format')configure()};
@@ -104,10 +115,10 @@ function selectCsv(raw,cols){
 }
 function list(){
  const diff=changes!==null && $('#view').value==='diff';
- $('#filterBox').hidden=diff;
+ $('#filterBox').hidden=diff;$('#checks').hidden=diff||!$('#options').childElementCount;
  const filter=diff?'':$('#filter').value,search=$('#search').value.trim().toLowerCase();
  const labels=diff?['契約番号','変更項目','前回の次回決済日','今回の次回決済日']:header;
- const selected=(diff?changes:result).filter(r=>(!filter||r[1]===filter)&&(!search||r.some(v=>String(v).toLowerCase().includes(search))));
+ const selected=(diff?changes:result).filter(r=>(!filter||(filter==='overlap'?overlap(r):r[1]===filter))&&(!search||r.some(v=>String(v).toLowerCase().includes(search))));
  $('#count').textContent=selected.length+' 件';$('table').replaceChildren();$('#scroll').scrollTop=0;
  const tr=$('table').createTHead().insertRow();for(const value of labels){const th=document.createElement('th');th.textContent=value;tr.append(th)}
  const body=document.createElement('tbody');
@@ -116,12 +127,37 @@ function list(){
  }
  $('table').append(body);
 }
+function overlap(row){return /メール重複|同種の継続契約重複|口座振替と同種契約|重複確認済/.test(row[2])}
+function showChecks(proposals,emails){
+ const options=$('#options');
+ for(const proposal of proposals){
+  const {id,initial,paid,selected,other,token,applied}=proposal;
+  const label=document.createElement('label'),check=document.createElement('input'),info=document.createElement('small');
+  check.type='checkbox';check.value=token;check.defaultChecked=applied;
+  const describe=r=>r.line+'行目　'+r.start+' 開始 ・ '+r.amount.toLocaleString('ja-JP')+'円 ・ '+(r.card||'カード欄空白');
+  label.append(check,' 契約 '+id+'　'+emails.get(id)+'　'+describe(selected)+' を採用');
+  info.textContent='初月契約 '+initial+'　'+paid+' 決済成功　｜　比較対象 '+describe(other);
+  label.append(info);options.append(label);
+ }
+ $('#checks').hidden=!proposals.length;
+}
+$('#options').onchange=()=>{
+ $('#apply').disabled=!Array.from(document.querySelectorAll('#options input')).some(el=>el.checked!==el.defaultChecked);
+};
 $('#view').onchange=()=>{$('#search').value='';list()};
 $('#filter').onchange=list;$('#search').oninput=list;
 function render(data,emails){
  result=data.result;const c=data.counts,a=data.review;
  // Show the address already in the local CSV. Differences stay anonymous.
- if(c)result=result.map(row=>row.map((v,i)=>i===5?(emails.get(row[0])||''):v));
+ if(c){
+  showChecks(data.proposals||[],emails);
+  result=result.map(row=>{
+   const copy=row.slice();
+   if(row[5]==='重複確認済（移行照合のみ）')copy[2]=row[5];
+   copy[5]=emails.get(row[0])||'';
+   return copy;
+  });
+ }
  $('table').className=c?'':'legacy';
  changes=data.changes??null;
  $('#viewBox').hidden=changes===null;$('#view').value='rows';
@@ -130,21 +166,27 @@ function render(data,emails){
  const counts=categories.map(k=>[k,result.filter(r=>r[1]===k).length]).filter(r=>r[1]);
  $('#filter').replaceChildren(new Option('全件',''));$('#search').value='';
  for(const [k,n] of counts)$('#filter').add(new Option(k+' '+n+'件',k));
- if(counts.some(r=>r[0]==='要確認'))$('#filter').value='要確認';
+ const related=c?result.filter(overlap).length:0;
+ if(related)$('#filter').add(new Option('重複関連 '+related+'件','overlap'));
+ if(a?.applied)$('#filter').value='overlap';
+ else if(counts.some(r=>r[0]==='要確認'))$('#filter').value='要確認';
  done(counts.map(r=>r.join(' ')+'件').join('　')+(c?
   '\n契約 '+c.contracts+' 件中、履歴あり '+c.matched+' 件　決済 '+c.charges+' 件（成功 '+c.paid+' ／ 失敗 '+c.failed+' ／ 返金日あり '+c.refunded+'）'+
   '\n基準日以降のカード継続 '+c.upcoming+' 件（会費 '+c.membership+' ／ ロッカー '+c.locker+' ／ 継続休会 '+c.pause+'）　復会日不一致 '+c.pauseConflict+' 件'+
   '\n移行候補 '+a.candidates+' 契約（'+a.members+' 名）　保留 '+a.held+' 契約（うち本人照合 '+a.identity+' 件・メール重複 '+a.duplicates+' 件）'+
+  (related?'\n重複関連　移行照合に反映 '+a.applied+' 件　口座振替を含む同種契約 '+a.bankGroups+' 組（判定で絞り込み）':'')+
   (changes===null?'':'\n前回との差分 '+changes.length+' 件　「表示」で決済日の変更や一覧への追加・削除を確認できます。')+
   '\n一覧外の履歴 '+c.orphanContracts+' 契約・'+c.unmatched+' 件。'+(data.withdrawalsChecked?'':'退会申請は未照合です。')+'実績額は次回請求額を保証しません。':
   '　会員未照合の決済 '+data.unmatched+'件'));
  $('#filters').hidden=false;list();
 }
-$('form').onsubmit=async e=>{
- e.preventDefault();clearResults();const current=serial,panda=isPanda();
+$('form').onsubmit=e=>{e.preventDefault();compare([])};
+$('#apply').onclick=()=>compare(Array.from(document.querySelectorAll('#options input:checked'),el=>el.value));
+async function compare(decisions){
+ clearResults();const current=serial,panda=isPanda();
  $('button').disabled=true;$('#summary').textContent='照合中…';
  try{
-  const data={asOf:$('#asof').value};
+  const data={asOf:$('#asof').value,decisions};
   for(const id of Object.keys(labels)){
    const file=$('#'+id+' input').files[0];
    const raw=new TextDecoder($('#encoding').value,{fatal:true}).decode(await file.arrayBuffer());
