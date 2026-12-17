@@ -23,10 +23,9 @@ function stripeRequest_(path, fields, key, expectedMode) {
 // Test data must never create a customer, invitation or payment using a
 // member address from a production master copied into a rehearsal project.
 function stripeRecipientAllowed_(mode,email,testEmail) {
-  if (mode==='live') return true;
-  const allowed=String(testEmail||'').trim().toLowerCase();
-  return mode==='test' && /^[a-z0-9_][a-z0-9._+-]*@[a-z0-9.-]+$/i.test(allowed) &&
-    String(email||'').toLowerCase()===allowed;
+  if (mode==='live') return !!stripeEmail_(email);
+  const allowed=stripeEmail_(testEmail);
+  return mode==='test' && !!allowed && stripeEmail_(email)===allowed;
 }
 
 // Only return a status to the operator. Do not log the response, amounts or key.
@@ -57,9 +56,15 @@ function stripeNextMonth_(date, anchor) {
   return new Date(Date.UTC(year, month, Math.min(anchor, last))).toISOString().slice(0, 10);
 }
 
-function stripeTfgNumber_(value) {
-  const raw = String(value).trim();
-  return /^\d{1,6}$/.test(raw) ? raw.padStart(6,'0') : '';
+// One address per person. Keep dots and +tags: they can identify distinct
+// mailboxes. Only trim outside whitespace and normalize case.
+function stripeEmail_(value) {
+  const email=String(value??'').trim().toLowerCase();
+  if (email.length>254 || email.includes('..') ||
+      !/^[a-z0-9_][a-z0-9._+-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(email)) return '';
+  const [local,domain]=email.split('@');
+  return local.length<=64 && !local.endsWith('.') &&
+    domain.split('.').every(part=>part.length<=63 && !part.startsWith('-') && !part.endsWith('-')) ? email : '';
 }
 
 // The tour workflow stores the payment type in note even if the master
@@ -75,29 +80,34 @@ function stripeMasterIndex_(p) {
   const [headers,...rows]=sheet.getDataRange().getDisplayValues();
   const labels=headers.map(h=>h.trim());
   const records=new Map();
-  for (const label of ['memberNo','email','status','支払方法','note']) {
+  for (const label of ['email','status','支払方法','note']) {
     if (labels.indexOf(label)!==labels.lastIndexOf(label)) return records;
   }
-  const [number,email,status,method,note]=['memberNo','email','status','支払方法','note'].map(k=>labels.indexOf(k));
-  if ([number,email,status].includes(-1)) return records;
+  const [email,status,method,note]=['email','status','支払方法','note'].map(k=>labels.indexOf(k));
+  if ([email,status].includes(-1)) return records;
+  // Column A in StripeContracts is an optional reference, never an identifier.
+  const reference=labels.indexOf('memberNo');
   for (const row of rows) {
-    const id=stripeTfgNumber_(row[number]);
-    if (!id) continue;
-    if (records.has(id) || row[status].trim()!=='ACT' || stripeBankDebit_(row[method],row[note])) {
-      records.set(id,null);
+    const key=stripeEmail_(row[email]);
+    if (!key) continue;
+    if (records.has(key) || row[status].trim()!=='ACT' || stripeBankDebit_(row[method],row[note])) {
+      records.set(key,null);
       continue;
     }
-    records.set(id,{email:row[email].trim().toLowerCase(),panda:/^TOUR_CALC_COMPLETION=/m.test(row[note]||'')});
+    const raw=String(row[reference]||'').trim();
+    const ref=/^\d{1,6}$/.test(raw)?raw.padStart(6,'0'):'';
+    const text=String(row[note]||'');
+    records.set(key,{reference:ref,note:text,panda:/^TOUR_CALC_COMPLETION=/m.test(text)});
   }
   return records;
 }
 
-// Share the pre-check within one run. Always re-read before confirming money.
+// Re-read before confirmations. No fallback to a member number or name.
 function stripeTfgActive_(s,p,index) {
-  const id=stripeTfgNumber_(s.member);
-  if (!id) return false;
-  const record=(index||stripeMasterIndex_(p)).get(id);
-  return !!record && record.email===s.email.toLowerCase() && !(record.panda && s.schedule?.initial);
+  const email=stripeEmail_(s.email);
+  if (!email) return false;
+  const record=(index||stripeMasterIndex_(p)).get(email);
+  return !!record && !(record.panda && s.schedule?.initial);
 }
 
 function stripeFailure_(s, pi, today, api, notify, key) {
@@ -140,24 +150,14 @@ function stripeFailure_(s, pi, today, api, notify, key) {
   return 'processing';
 }
 
-function stripeTourOffer_(member, p) {
-  const sheet = SpreadsheetApp.openById(p.getProperty('TFG_MEMBER_MASTER_ID')).getSheetByName('master');
-  const [headers,...rows] = sheet.getDataRange().getDisplayValues();
-  const [number,email,status,note] = ['memberNo','email','status','note'].map(label=>{
-    const i=headers.indexOf(label);
-    if (i<0 || headers.lastIndexOf(label)!==i) throw Error('Invalid master');
-    return i;
-  });
-  const id = stripeTfgNumber_(member);
-  const matches = rows.filter(row=>stripeTfgNumber_(row[number])===id);
-  if (!id || matches.length!==1 || matches[0][status].trim()!=='ACT') throw Error('Invalid member');
-  const row = matches[0];
-  if (headers.some((h,i)=>h.trim()==='支払方法' && stripeBankDebit_(row[i])) ||
-      stripeBankDebit_('',row[note])) throw Error('Check TFG membership');
-  const prefix = 'TOUR_CALC_COMPLETION=';
-  const lines = row[note].split('\n').filter(line=>line.startsWith(prefix));
-  if (lines.length!==1 || !/^[a-z0-9_][a-z0-9._+-]*@[a-z0-9.-]+$/i.test(row[email]))
-    throw Error('Invalid enrollment');
+function stripeTourOffer_(address,p,index) {
+  const email=stripeEmail_(address);
+  if (!email) throw Error('Invalid email');
+  const record=(index||stripeMasterIndex_(p)).get(email);
+  if (!record) throw Error('Check TFG membership');
+  const prefix='TOUR_CALC_COMPLETION=';
+  const lines=record.note.split('\n').filter(line=>line.startsWith(prefix));
+  if (lines.length!==1) throw Error('Invalid enrollment');
   const offer = JSON.parse(decodeURIComponent(lines[0].slice(prefix.length))).recurring;
   if (!offer || !Number.isInteger(offer.amount) || offer.amount<50 ||
       !/^\d{4}-\d\d-27$/.test(offer.due) || !/^\d{4}-\d\d-27$/.test(offer.review) ||
@@ -167,7 +167,7 @@ function stripeTourOffer_(member, p) {
         tfgRateOn_(tfgRateList_(p),offer.contractDate).values[0] !== offer.amount)
       throw Error("TFG rate mismatch");
   }
-  return {plan:offer.plan,contractDate:offer.contractDate,email:row[email],amount:offer.amount,due:offer.due,review:offer.review};
+  return {plan:offer.plan,contractDate:offer.contractDate,email,amount:offer.amount,due:offer.due,review:offer.review};
 }
 
 function stripeStep_(s, today, api, notify) {
@@ -259,32 +259,38 @@ function stripeStep_(s, today, api, notify) {
   return stripeFailure_(s, pi, today, api, notify, key);
 }
 
-// A locker is a separate agreement. A changed product cell cannot hide the
-// original agreement: check the persisted identity as well as the visible row.
+// Reserve both the visible email / product and the original agreement.
+// Changing a cell must not free an existing contract for a second charge.
+function stripeAgreementKeys_(address,product,json) {
+  const email=stripeEmail_(address);
+  const keys=[[email,product||'MEMBERSHIP']];
+  if (json) {
+    try {
+      const state=JSON.parse(json);
+      const bound=stripeEmail_(state.email||state.draftEmail);
+      const type=state.product||'MEMBERSHIP';
+      if (bound!==email || type!==keys[0][1]) keys.push([bound,type]);
+    } catch (_) {
+      keys.push([email,'INVALID']);
+    }
+  }
+  return keys.filter(([key])=>key);
+}
+
 function stripeAgreementIndex_(rows) {
   const index=new Map();
-  function add(i,member,product) {
-    const id=stripeTfgNumber_(member);
-    if (!id) return;
-    if (!index.has(id)) index.set(id,[]);
-    index.get(id).push({i,product:product||'MEMBERSHIP'});
-  }
   rows.forEach((r,i)=>{
     if (!i || r[5]==='stopped') return;
-    add(i,r[0],r[8]);
-    if (!r[6]) return;
-    try {
-      const state=JSON.parse(r[6]);
-      add(i,state.member,state.product);
-    } catch (_) {
-      add(i,r[0],'INVALID');
+    for (const [email,product] of stripeAgreementKeys_(r[1],r[8],r[6])) {
+      if (!index.has(email)) index.set(email,[]);
+      index.get(email).push({i,product});
     }
   });
   return index;
 }
 
-function stripeConflict_(rows,i,member,product,index) {
-  const agreements=(index||stripeAgreementIndex_(rows)).get(stripeTfgNumber_(member))||[];
+function stripeConflict_(rows,i,email,product,index) {
+  const agreements=(index||stripeAgreementIndex_(rows)).get(stripeEmail_(email))||[];
   return agreements.some(a=>a.i!==i && (a.product===product || !['MEMBERSHIP','LOCKER'].includes(a.product)));
 }
 
@@ -316,7 +322,8 @@ function runAnautsRecurring_() {
         p.setProperty('ANAUTS_CURSOR', String(i - 1));
         break;
       }
-      const [member,email,amount,first,command,status,json,error] = rows[i];
+      const [,address,amount,first,command,status,json,error] = rows[i];
+      const email=stripeEmail_(address);
       if (!command || command === 'READY' || status === 'stopped') continue;
       const product=rows[i][8]||'MEMBERSHIP';
       const output = sheet.getRange(i + 1, 6, 1, 3);
@@ -325,11 +332,23 @@ function runAnautsRecurring_() {
         const mode = p.getProperty('ANAUTS_STRIPE_MODE');
         if (command!=='STOP' && (!['MEMBERSHIP','LOCKER'].includes(product) ||
             (product==='LOCKER' && command!=='START'))) throw Error('Invalid product');
-        if (!s && !status && command === 'IMPORT') {
-          const offer = stripeTourOffer_(member,p);
-          if (offer.due < today || email || amount || first) throw Error('Invalid import');
-          sheet.getRange(i+1,2,1,7).setValues([[offer.email,offer.amount,offer.due,'READY','draft','','']]);
+        if (command!=='STOP' && !email) throw Error('Invalid email');
+        if (status==='draft' && command==='STOP' && (!s || s.draftEmail)) {
+          output.setValues([['stopped',JSON.stringify({receipts:[],draftEmail:s?.draftEmail||email,product}),'']]);
           continue;
+        }
+        if (!s && (!status || status==='draft') && command === 'IMPORT') {
+          const offer = stripeTourOffer_(email,p);
+          if (offer.due < today || (!status && (amount || first)) || stripeConflict_(rows,i,email,product,agreements))
+            throw Error('Invalid import');
+          const draft=JSON.stringify({draftEmail:email,product});
+          sheet.getRange(i+1,2,1,7).setValues([[email,offer.amount,offer.due,'READY','draft',draft,'']]);
+          continue;
+        }
+        if (status==='draft' && command==='TRANSFER') {
+          if (!s?.draftEmail) throw Error('Unbound draft');
+          if (s.draftEmail!==email || s.product!==product) throw Error('Email changed');
+          s=null;
         }
         if (command!=='STOP' && !stripeRecipientAllowed_(mode,email,testEmail)) {
           if (error!=='テスト宛先を確認してください') sheet.getRange(i+1,8).setValue('テスト宛先を確認してください');
@@ -339,24 +358,24 @@ function runAnautsRecurring_() {
           const due = first instanceof Date ? Utilities.formatDate(first,'Asia/Tokyo','yyyy-MM-dd') : String(first);
           const returnUrl = p.getProperty('ANAUTS_RETURN_URL') || '';
           const imported = status === 'draft' && command === 'TRANSFER';
-          const offer = imported ? stripeTourOffer_(member,p) : null;
+          const offer = imported ? stripeTourOffer_(email,p) : null;
           if (imported && (offer.email !== email || offer.amount !== amount || offer.due !== due))
             throw Error('Offer changed');
-          if ((!imported && (command !== 'START' || status)) || !stripeTfgNumber_(member) || String(member) !== String(member).trim() || !/^\S+@[^,;\s]+$/.test(email) ||
+          if ((!imported && (command !== 'START' || status)) ||
               !Number.isInteger(amount) || amount < 50 || amount > 99999999 ||
               !/^\d{4}-\d\d-\d\d$/.test(due) || new Date(due).toISOString().slice(0,10) !== due ||
               due < today || !returnUrl.startsWith('https://') || !['test','live'].includes(mode) ||
-              stripeConflict_(rows,i,member,product,agreements))
+              stripeConflict_(rows,i,email,product,agreements))
             throw Error('Invalid or duplicate contract');
-          s = {id:Utilities.getUuid(),member,email,amount,due,anchor:Number(due.slice(-2)),returnUrl,mode,receipts:[],plan:offer?.plan,contractDate:offer?.contractDate,rateReview:offer?.review,product};
+          s = {id:Utilities.getUuid(),email,amount,due,anchor:Number(due.slice(-2)),returnUrl,mode,receipts:[],plan:offer?.plan,contractDate:offer?.contractDate,rateReview:offer?.review,product};
           if (offer) s.schedule=tfgTransferredSchedule_(offer,p);
           output.setValues([['setup',JSON.stringify(s),'']]);
           SpreadsheetApp.flush();
         }
-        if (!stripeTfgNumber_(member) && command !== 'STOP') throw Error('Invalid TFG number');
         const expected=s.schedule?.initial ? 'ENROLL' : s.rateReview ? 'TRANSFER' : 'START';
-        if (s.mode !== mode || s.member !== member || ![expected,'STOP'].includes(command) ||
-            (command!=='STOP' && (s.email!==email || product!==(s.product||'MEMBERSHIP'))))
+        if (command!=='STOP' && stripeEmail_(s.email)!==email) throw Error('Email changed');
+        if (s.mode !== mode || ![expected,'STOP'].includes(command) ||
+            (command!=='STOP' && product!==(s.product||'MEMBERSHIP')))
           throw Error('Contract mismatch');
         s.stop = command === 'STOP';
         // A member may schedule withdrawal after the last month was paid.
@@ -371,33 +390,46 @@ function runAnautsRecurring_() {
             (status === 'active' && s.due > today && (!rates.length ||
               !tfgRevisionDue_(s,rates,today))))) continue;
         if (!s.stop && !s.intent && !master) master=stripeMasterIndex_(p);
-        if (!s.stop && !s.intent && (stripeConflict_(rows,i,member,product,agreements) || !stripeTfgActive_(s,p,master))) {
-          output.setValues([['hold',JSON.stringify(s),'Check TFG membership']]);
+        if (!s.stop && !s.intent && (stripeConflict_(rows,i,email,product,agreements) || !stripeTfgActive_(s,p,master))) {
+          output.setValues([['hold',JSON.stringify(s),'メール・同種契約の重複・在籍状態・支払方法を確認してください']]);
           continue;
         }
+        // Actions that send a link or take payment must use the current
+        // address, command and agreement, even if the sheet changed mid-run.
+        const verifyRecipient=()=>{
+          if (!stripeTfgActive_(s,p)) throw Error('Check TFG membership');
+          const fresh=sheet.getDataRange().getValues();
+          const current=fresh[i];
+          if (!current || stripeEmail_(current[1])!==email) throw Error('Email changed');
+          if (current[4]!==command || current[5]!==status || current[6]!==json ||
+              (current[8]||'MEMBERSHIP')!==product || stripeConflict_(fresh,i,email,product))
+            throw Error('Stopped');
+          if (p.getProperty('ANAUTS_STRIPE_MODE')!==mode ||
+              !stripeRecipientAllowed_(mode,email,p.getProperty('ANAUTS_STRIPE_TEST_EMAIL')))
+            throw Error('Email recipient mismatch');
+        };
         const request = (path, fields, key) => {
-          if (path.endsWith('/confirm')) {
-            if (!stripeTfgActive_(s,p)) throw Error('Check TFG membership');
-            const fresh = sheet.getDataRange().getValues();
-            const current = fresh[i];
-            if (current[4] !== command || current[0] !== s.member || current[1]!==s.email ||
-                (current[8]||'MEMBERSHIP')!==product || current[6]!==json ||
-                stripeConflict_(fresh,i,s.member,product)) throw Error('Stopped');
-          }
+          if (path.endsWith('/confirm')) verifyRecipient();
           return stripeRequest_(path, fields, key, mode);
         };
         const notify=(to,subject,body)=>{
-          if (to!==s.email || p.getProperty('ANAUTS_STRIPE_MODE')!==mode ||
-              !stripeRecipientAllowed_(mode,to,p.getProperty('ANAUTS_STRIPE_TEST_EMAIL')))
-            throw Error('Email recipient mismatch');
-          MailApp.sendEmail(to,(mode==='test'?'【テスト】':'')+subject,body);
+          if (stripeEmail_(to)!==email) throw Error('Email recipient mismatch');
+          verifyRecipient();
+          MailApp.sendEmail(email,(mode==='test'?'【テスト】':'')+subject,body);
         };
         const next = (rates.length && tfgPrepareRevision_(s,rates,today,request,notify)) ||
           stripeStep_(s,today,request,notify);
         output.setValues([[next,JSON.stringify(s),'']]);
         SpreadsheetApp.flush();
       } catch (e) {
-        const message = e.message === "TFG rate mismatch" ? "料金表と入会計算書の月会費が不一致" : e.message === 'Check TFG membership' ? e.message : /^Stripe HTTP \d+$/.test(e.message) ? e.message : 'Check contract/configuration or retry';
+        const messages={
+          'Unbound draft':'旧形式の下書きです。B列の登録メールを確認し、IMPORT で再読込してください',
+          'Invalid email':'B列に登録メールアドレスを入力してください',
+          'Email changed':'契約時のメールと異なります。本人確認が必要です',
+          'TFG rate mismatch':'料金表と入会計算書の月会費が不一致',
+          'Check TFG membership':'登録メールの重複・在籍状態・支払方法を確認してください'
+        };
+        const message=messages[e.message] || (/^Stripe HTTP \d+$/.test(e.message)?e.message:'Check contract/configuration or retry');
         if (error !== message) sheet.getRange(i+1,8).setValue(message);
       }
     }

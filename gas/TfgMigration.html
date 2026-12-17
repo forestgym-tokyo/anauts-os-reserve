@@ -8,6 +8,7 @@ input[type=file]{max-width:100%;font-size:12px;width:100%}input[type=text]{width
 label{display:inline-grid;margin:2px;font-size:12px}button{background:#006d60;color:white;padding:8px 20px;cursor:pointer}
 button:disabled{opacity:.5}table{border-collapse:collapse;width:100%;font-size:12px}
 td,th{border-bottom:1px solid #dee7ed;padding:6px;text-align:left;white-space:nowrap}
+td:nth-child(6),.legacy td:first-child{white-space:normal;min-width:130px;max-width:210px;overflow-wrap:anywhere}
 td:nth-child(3){white-space:normal;min-width:120px}th{background:#edf3f7;position:sticky;top:0}
 p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:tabular-nums}
 .line{display:flex;align-items:end;gap:10px;flex-wrap:wrap}#files{align-items:stretch}
@@ -16,7 +17,7 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 </style>
 <form>
 <div class="line">
-<label>データ形式<select id="format"><option value="panda">月額パンダ（契約番号で照合）</option><option value="legacy">整形済み（TFG会員番号で照合）</option></select></label>
+<label>データ形式<select id="format"><option value="panda">月額パンダ（契約メールで照合）</option><option value="legacy">整形済み（メールで照合）</option></select></label>
 <label>文字コード<select id="encoding"><option>UTF-8</option><option>Shift_JIS</option></select></label>
 <label id="base">基準日<input type="date" required id="asof"></label>
 <button>事前照合する</button></div>
@@ -30,15 +31,15 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 <div class="line" id="filters" hidden>
 <label id="viewBox" hidden>表示<select id="view"><option value="rows">契約ごとの判定</option><option value="diff">前回との差分</option></select></label>
 <label id="filterBox">判定<select id="filter"></select></label>
-<label>検索<input type="search" id="search" placeholder="番号・要確認の理由など"></label>
+<label>検索<input type="search" id="search" placeholder="メール・契約番号・理由"></label>
 <small id="count"></small>
 </div>
 <div id="scroll"><table></table></div>
 <script>
 const $=s=>document.querySelector(s);
-const labels={members:['会員番号','メールアドレス','支払方法'],history:['会員番号','決済ID','決済日','金額','決済結果']};
+const labels={members:['メールアドレス','支払方法'],history:['メールアドレス','決済ID','決済日','金額','決済結果']};
 const pandaColumns={members:['契約番号','商品','名前','開始日','終了日','次回決済日','メールアドレス'],
-  history:['請求番号','会員番号','会員','契約番号','商品','支払い方法','金額','決済予定日','決済実行日','結果','返金日']};
+  history:['請求番号','会員','契約番号','商品','支払い方法','金額','決済予定日','決済実行日','結果','返金日']};
 const isPanda=()=>$('#format').value==='panda';
 $('#asof').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date());
 let result=[],header=[],changes=null,serial=0;
@@ -46,8 +47,8 @@ function configure(){
  const panda=isPanda();
  $('#previous').hidden=!panda;
  $('#base').hidden=!panda;$('#asof').disabled=!panda;
- $('#info').textContent=panda?'照合に使う列だけを非公開の決済管理用スクリプトへ送信します。基準日にはCSV取得日を指定してください。':
-   'TFG会員番号に整形したCSVのみ使用できます。必要列に絞ったファイルを用意し、列名を見出しに合わせてください。';
+ $('#info').textContent=panda?'決済履歴は契約番号で契約CSVに結び付け、登録メールで会員を照合します。基準日にはCSV取得日を指定してください。':
+   '両方のCSVにメールアドレスが必要です。必要列に絞ったファイルを用意し、列名を見出しに合わせてください。';
  $('#members legend').textContent=panda?'今回の契約CSV':'会員情報';
  $('#history legend').textContent=panda?'全期間決済明細CSV':'決済履歴';
  for(const [id,cols] of Object.entries(labels)){
@@ -66,7 +67,7 @@ function clearResults(){
 }
 $('form').oninput=e=>{clearResults();if(e.target.id==='format')configure()};
 // Parse quoted fields (including commas, doubled quotes and embedded CRLF)
-// locally. Addresses, phone numbers and free text never leave this dialog.
+// locally. Postal addresses, phone numbers and free text never leave this dialog.
 function selectCsv(raw,cols){
  const rows=[cols];let width=0,indexes,record=[],value='',quoted=false,closed=false;
  raw=raw.replace(/^\uFEFF/,'');
@@ -104,9 +105,9 @@ function selectCsv(raw,cols){
 function list(){
  const diff=changes!==null && $('#view').value==='diff';
  $('#filterBox').hidden=diff;
- const filter=diff?'':$('#filter').value,search=$('#search').value.trim();
+ const filter=diff?'':$('#filter').value,search=$('#search').value.trim().toLowerCase();
  const labels=diff?['契約番号','変更項目','前回の次回決済日','今回の次回決済日']:header;
- const selected=(diff?changes:result).filter(r=>(!filter||r[1]===filter)&&(!search||r.some(v=>String(v).includes(search))));
+ const selected=(diff?changes:result).filter(r=>(!filter||r[1]===filter)&&(!search||r.some(v=>String(v).toLowerCase().includes(search))));
  $('#count').textContent=selected.length+' 件';$('table').replaceChildren();$('#scroll').scrollTop=0;
  const tr=$('table').createTHead().insertRow();for(const value of labels){const th=document.createElement('th');th.textContent=value;tr.append(th)}
  const body=document.createElement('tbody');
@@ -117,11 +118,14 @@ function list(){
 }
 $('#view').onchange=()=>{$('#search').value='';list()};
 $('#filter').onchange=list;$('#search').oninput=list;
-function render(data){
+function render(data,emails){
  result=data.result;const c=data.counts,a=data.review;
+ // Show the address already in the local CSV. Differences stay anonymous.
+ if(c)result=result.map(row=>row.map((v,i)=>i===5?(emails.get(row[0])||''):v));
+ $('table').className=c?'':'legacy';
  changes=data.changes??null;
  $('#viewBox').hidden=changes===null;$('#view').value='rows';
- header=c?['契約番号','判定','確認事項','商品区分','次回日','TFG番号','直近成功日','実績額']:['TFG番号','判定','確認事項'];
+ header=c?['契約番号','判定','確認事項','商品区分','次回日','契約メール','直近成功日','実績額']:['登録メール','判定','確認事項'];
  const categories=['要確認','カード移行候補','口座振替を維持','単発・対象外'];
  const counts=categories.map(k=>[k,result.filter(r=>r[1]===k).length]).filter(r=>r[1]);
  $('#filter').replaceChildren(new Option('全件',''));$('#search').value='';
@@ -130,7 +134,7 @@ function render(data){
  done(counts.map(r=>r.join(' ')+'件').join('　')+(c?
   '\n契約 '+c.contracts+' 件中、履歴あり '+c.matched+' 件　決済 '+c.charges+' 件（成功 '+c.paid+' ／ 失敗 '+c.failed+' ／ 返金日あり '+c.refunded+'）'+
   '\n基準日以降のカード継続 '+c.upcoming+' 件（会費 '+c.membership+' ／ ロッカー '+c.locker+' ／ 継続休会 '+c.pause+'）　復会日不一致 '+c.pauseConflict+' 件'+
-  '\n移行候補 '+a.candidates+' 契約（'+a.members+' 名）　保留 '+a.held+' 契約（うち本人照合 '+a.identity+' 件・会員番号重複 '+a.duplicates+' 件）'+
+  '\n移行候補 '+a.candidates+' 契約（'+a.members+' 名）　保留 '+a.held+' 契約（うち本人照合 '+a.identity+' 件・メール重複 '+a.duplicates+' 件）'+
   (changes===null?'':'\n前回との差分 '+changes.length+' 件　「表示」で決済日の変更や一覧への追加・削除を確認できます。')+
   '\n一覧外の履歴 '+c.orphanContracts+' 契約・'+c.unmatched+' 件。'+(data.withdrawalsChecked?'':'退会申請は未照合です。')+'実績額は次回請求額を保証しません。':
   '　会員未照合の決済 '+data.unmatched+'件'));
@@ -147,8 +151,9 @@ $('form').onsubmit=async e=>{
    if(current!==serial)return;
    if(panda)data[id==='members'?'contracts':'charges']=selectCsv(raw,pandaColumns[id]);
    else{
-    data[id]=raw;
-    data[id==='members'?'memberCols':'historyCols']=Array.from(document.querySelectorAll('#'+id+' input[type=text]'),i=>i.value.trim());
+    const cols=Array.from(document.querySelectorAll('#'+id+' input[type=text]'),i=>i.value.trim());
+    data[id]=selectCsv(raw,cols);
+    data[id==='members'?'memberCols':'historyCols']=cols;
    }
   }
   const old=$('#previous input').files[0];
@@ -157,7 +162,8 @@ $('form').onsubmit=async e=>{
    if(current!==serial)return;
    data.previous=selectCsv(raw,pandaColumns.members);
   }
-  const runner=google.script.run.withSuccessHandler(v=>{if(current===serial)render(v)}).withFailureHandler(e=>{if(current===serial)done(e.message,true)});
+  const emails=new Map((data.contracts||[]).slice(1).map(r=>[r[0],r[6].toLowerCase()]));
+  const runner=google.script.run.withSuccessHandler(v=>{if(current===serial)render(v,emails)}).withFailureHandler(e=>{if(current===serial)done(e.message,true)});
   if(panda)runner.tfgPandaPreview(data);else runner.tfgMigrationPreview(data);
  }catch(e){if(current===serial)done(e.message||'CSVの文字コードとファイルを確認してください',true)}
 };

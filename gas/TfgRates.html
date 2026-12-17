@@ -23,7 +23,7 @@ aside{background:#f1f6fa;padding:12px 16px;border-left:4px solid #16756b;margin:
 <footer><small>入会計算書・精算金の計算設定は別途更新が必要です。</small><button class="primary">変更内容を確認</button></footer>
 </form>
 <details><summary>予約済みの料金・変更履歴</summary><section></section></details>
-<dialog><h2>料金改定の確認</h2><pre></pre><div id="members" style="max-height:170px;overflow:auto;white-space:pre-wrap"></div>
+<dialog><h2>料金改定の確認</h2><pre></pre><div id="members" style="max-height:170px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></div>
 <label id="check" style="display:none"><span><input type="checkbox" id="ok">対象会員と差額、再同意が必要なことを確認しました</span></label><footer><button id="back">戻る</button><button class="primary" id="save">料金表に登録</button></footer></dialog>
 <script>
 const $=q=>document.querySelector(q), yen=n=>n.toLocaleString('ja-JP')+'円';
@@ -80,7 +80,7 @@ $('form').onsubmit=e=>{
  if(all){
  pending.token=result.token;
  $('pre').textContent+='\n\n決済日 '+result.debit+'　対象 '+result.members.length+'件（要確認 '+result.review+'件）\n判定対象外 '+result.excluded+'件　当該決済日の差額 '+yen(result.delta)+'\n要確認を除き全員が同意した場合の概算';
- $('#members').textContent=result.members.map(m=>m[0]+'　'+m[3]+'　'+yen(m[1])+' → '+yen(m[2])).join('\n');
+ $('#members').textContent=result.members.map(m=>m[0]+'　'+m[3]+(m[1]===null?'':'　'+yen(m[1])+' → '+yen(m[2]))).join('\n');
  }
  $('dialog').showModal();
  };

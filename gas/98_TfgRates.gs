@@ -90,22 +90,31 @@ function tfgRevisionDue_(s,list,today) {
     Date.parse(s.due)-7*86400000<=Date.parse(today);
 }
 
-function tfgImpact_(rows,revision,list) {
+function tfgImpact_(rows,revision,list,master) {
   const members=[];
   let delta=0, excluded=0, review=0;
   const debit=tfgFirstDebit_(revision.date);
-  for (const row of rows.slice(1)) {
+  const agreements=stripeAgreementIndex_(rows);
+  for (let i=1;i<rows.length;i++) {
+    const row=rows[i];
     if (row[4]==='STOP'||row[5]==='stopped') continue;
     const s=JSON.parse(row[6]||'null');
     if (!s || !s.plan || !s.contractDate) {excluded++;continue;}
     if (!tfgRevision_([revision],{...s,due:debit})) continue;
+    const email=stripeEmail_(s.email);
+    if (!email || email!==stripeEmail_(row[1]) || (master && !master.get(email)) ||
+        stripeConflict_(rows,i,email,s.product||'MEMBERSHIP',agreements)) {
+      review++;
+      members.push([email||'メール未登録',null,null,'メール・在籍要確認']);
+      continue;
+    }
     const old=tfgRevision_(list,{...s,due:debit});
     if (s.schedule) {
       const month=revision.date.slice(0,7);
       if (s.schedule.lastMonth && month>s.schedule.lastMonth) {excluded++;continue;}
       const prepaid=s.schedule.pauses.some(p=>p.from<month && month<tfgMonth_(p.from,p.months));
       if (prepaid) {
-        members.push([String(s.member),0,0,'休会一括分・当月決済なし']);
+        members.push([email,0,0,'休会一括分・当月決済なし']);
         continue;
       }
       const quote=rates=>tfgInstallment_({...s,schedule:{...s.schedule,rates}},debit);
@@ -115,7 +124,7 @@ function tfgImpact_(rows,revision,list) {
       if (uncertain) review++;
       else delta+=after.amount-before.amount;
       const label={regular:'初年度',loyalty:'長期',pause:'休会一括'}[before.kind];
-      members.push([String(s.member),before.amount,after.amount,uncertain?'要確認':label]);
+      members.push([email,before.amount,after.amount,uncertain?'要確認':label]);
       continue;
     }
     const before=old?old.values[0]:s.amount;
@@ -124,7 +133,7 @@ function tfgImpact_(rows,revision,list) {
       row[5]!=='active' || !!row[7];
     if (uncertain) review++;
     else delta+=after-before;
-    members.push([String(s.member),before,after,uncertain?'要確認':'初年度']);
+    members.push([email,before,after,uncertain?'要確認':'初年度']);
   }
   return {members,delta,excluded,review,debit};
 }
@@ -135,7 +144,7 @@ function tfgRatePreview(input) {
   const revision=tfgValidateRate_(input,list,today);
   if (revision.scope!=='all') return null;
   const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName('StripeContracts');
-  const result=tfgImpact_(sheet.getDataRange().getValues(),revision,list);
+  const result=tfgImpact_(sheet.getDataRange().getValues(),revision,list,stripeMasterIndex_(p));
   result.token=Utilities.base64EncodeWebSafe(Utilities.computeDigest(
     Utilities.DigestAlgorithm.SHA_256,JSON.stringify([revision,result])));
   return result;

@@ -20,7 +20,10 @@ page.setDefaultTimeout(5000);
 await page.context().setOffline(true);
 const errors=[];
 page.on('pageerror',e=>{errors.push(e.message);console.log(e.message)});
-await page.exposeFunction('callGas',(name,data)=>ctx[name](data));
+await page.exposeFunction('callGas',(name,data)=>{
+ if(name==='tfgPandaPreview'||name==='tfgMigrationPreview')assert.doesNotMatch(JSON.stringify(data),/private|会員番号/);
+ return ctx[name](data);
+});
 async function load(html){
  await page.goto('about:blank');
  await page.evaluate(()=>{
@@ -29,6 +32,8 @@ async function load(html){
   tfgSchedulePreview(data){callGas('tfgSchedulePreview',data).then(ok,fail)},
   tfgScheduleSave(data){callGas('tfgScheduleSave',data).then(ok,fail)},
   tfgPandaPreview(data){callGas('tfgPandaPreview',data).then(ok,fail)},
+  tfgMigrationPreview(data){callGas('tfgMigrationPreview',data).then(ok,fail)},
+  tfgRatePreview(data){callGas('tfgRatePreview',data).then(ok,fail)},
   tfgRateRead(){callGas('tfgRateRead').then(ok,fail)}
  }}}};
  });
@@ -42,8 +47,10 @@ await page.fill('#last','2028-01');await page.click('button[type=submit]');await
 assert.match(await page.innerText('#msg'),/40,944/);assert.match(await page.innerText('#msg'),/51,629/);
 assert.equal(await page.isVisible('#save'),false);
 console.log('anonymous simulation and settlement OK');
+assert.equal(await page.isVisible('#email'),false);
+assert.equal(await page.locator('#member').count(),0);
 await page.selectOption('#action','enroll');
-for(const [key,v] of Object.entries({member:'000001',email:'sample@example.org',created:'2026-12-28',start:'2026-12-29'}))await page.fill('#'+key,v);
+for(const [key,v] of Object.entries({email:'sample@example.org',created:'2026-12-28',start:'2026-12-29'}))await page.fill('#'+key,v);
 await page.click('#add');await page.fill('#periods input','2027-03');await page.selectOption('#periods select','3');
 await page.fill('#last','2028-01');await page.click('button[type=submit]');
 await page.waitForSelector('tbody tr');
@@ -52,8 +59,15 @@ assert.match(await page.innerText('tbody'),/1,650/);
 assert.match(await page.innerText('#msg'),/早期退会/);
 await page.check('#confirm');await page.click('#save');await page.waitForFunction(()=>document.querySelector('#msg').textContent.includes('次回処理'));
 assert.equal(rows.length,2);rows[1][5]='active';
-await page.selectOption('#action','amend');await page.fill('#member','000001');await page.click('#load');
+await page.selectOption('#action','amend');await page.fill('#email','SAMPLE@example.org');await page.click('#load');
 await page.waitForSelector('tbody tr');assert.equal(await page.inputValue('#last'),'2028-01');
+assert.match(await page.innerText('#msg'),/sample@example.org/);
+await page.fill('#email','another@example.org');
+assert.equal(await page.isVisible('#edit'),false);
+assert.equal(await page.isVisible('#result'),false);
+assert.equal(await page.isVisible('#save'),false);
+await page.fill('#email','sample@example.org');await page.click('#load');
+await page.waitForSelector('#edit:visible');
 await page.fill('#last','');await page.click('button[type=submit]');
 await page.waitForSelector('footer:visible');assert.match(await page.innerText('tbody'),/5,940/);
 await page.check('#confirm');await page.click('#save');
@@ -72,6 +86,10 @@ assert.equal(await page.locator('tbody tr').count(),2);
 assert.match(await page.innerText('#summary'),/移行候補 1 契約（1 名）/);
 assert.match(await page.innerText('#summary'),/前回との差分 1 件/);
 assert.match(await page.innerText('#summary'),/保留 1 契約/);
+assert.match(await page.innerText('tbody'),/sample@example.org/);
+await page.fill('#search','SAMPLE@EXAMPLE');assert.equal(await page.locator('tbody tr').count(),2);
+await page.fill('#search','no-such-email@');assert.equal(await page.locator('tbody tr').count(),0);
+await page.fill('#search','');
 await page.selectOption('#view','diff');
 assert.equal(await page.locator('tbody tr').count(),1);assert.match(await page.innerText('tbody'),/2027-01-27/);
 assert.match(await page.innerText('tbody'),/2026-12-27/);
@@ -83,9 +101,18 @@ await page.click('button');
 await page.waitForSelector('tbody td');
 assert.equal(await page.isVisible('#view'),false);
 assert.doesNotMatch(await page.innerText('#summary'),/前回との差分/);
-await page.selectOption('#format','legacy');assert.equal(await page.locator('input[type=text]').count(),8);
-console.log('native CSV upload, filters, legacy UI OK');
-await load('TfgRates');await page.waitForSelector('tbody input');console.log('rates rendered');
+await page.selectOption('#format','legacy');assert.equal(await page.locator('input[type=text]').count(),7);
+await upload('members','会員番号,メールアドレス,支払方法,住所\n100,SAMPLE@example.org,カード,private');
+await upload('history','メールアドレス,決済ID,決済日,金額,決済結果\nsample@example.org,121,2026-11-27,4950,成功');
+await page.click('button');await page.waitForSelector('tbody td');
+assert.match(await page.innerText('tbody'),/sample@example.org/);
+assert.match(await page.innerText('tbody'),/Stripe台帳に登録あり/);
+console.log('native CSV upload, email filters, formatted CSV and data minimization OK');
+await load('TfgRates');await page.waitForSelector('tbody input');await page.selectOption('#scope','all');await page.fill('#date','2027-06-01');
+await page.fill('#reason','テスト');await page.locator('tbody input').first().fill('5280');
+await page.click('form button');await page.waitForSelector('dialog[open]');
+assert.match(await page.innerText('#members'),/sample@example.org/);
+console.log('rate preview by email OK');
 assert.deepEqual(errors,[]);
 }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

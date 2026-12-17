@@ -101,7 +101,12 @@ test('TFG requires one matching active member',()=>{
   const rows=[['memberNo','email','status'],['000001','test@example.org','ACT']];
   context.SpreadsheetApp={openById:()=>({getSheetByName:name=>name==="master" && ({getDataRange:()=>({getDisplayValues:()=>rows})})})};
   const check=(member='000001',email='test@example.org')=>context.stripeTfgActive_({member,email},{getProperty:key=>key==='TFG_MEMBER_MASTER_ID'?'test':''});
-  assert.equal(check('OTHER000001'),false);
+  assert.equal(check('OTHER000001'),true);
+  assert.equal(check('', ' Test@EXAMPLE.ORG '),true);
+  assert.equal(check('000001',''),false);
+  rows.push(['000001','someone@example.org','ACT']);
+  assert.equal(check(),true);
+  rows.pop();
   assert.equal(check(1),true);
   assert.equal(check('000001','other@example.org'),false);
   assert.equal(check(),true);
@@ -110,7 +115,7 @@ test('TFG requires one matching active member',()=>{
     assert.equal(check(),false);
   }
   rows[1][2]='ACT';
-  rows.push(rows[1]);
+  rows.push(["2"," TEST@EXAMPLE.ORG ","退会済"]);
   assert.equal(check(),false);
 });
 test('report includes stopped contract receipts and counts each issue once',()=>{
@@ -141,7 +146,7 @@ test('TFG note round trip and annual price review',()=>{
   const row=['000001','test@example.org','ACT',context.encodeTourCompletionNote_('note',{recurring})];
   const rows=[['memberNo','email','status','note'],row];
   context.SpreadsheetApp={openById:()=>({getSheetByName:()=>({getDataRange:()=>({getDisplayValues:()=>rows})})})};
-  const read=()=>context.stripeTourOffer_(1,{getProperty:()=>''});
+  const read=()=>context.stripeTourOffer_('test@example.org',{getProperty:()=>''});
   assert.equal(read().amount,4950);
   assert.equal(read().review,'2027-11-27');
   const s={...contract(),due:read().review,rateReview:read().review};
@@ -161,7 +166,7 @@ test('future TFG rates reject stale revisions and mismatched enrollment fees',()
   const note=context.encodeTourCompletionNote_('note',{recurring:offerFor('10')});
   const rows=[['memberNo','email','status','note'],['000001','test@example.org','ACT',note]];
   context.SpreadsheetApp={openById:()=>({getSheetByName:()=>({getDataRange:()=>({getDisplayValues:()=>rows})})})};
-  assert.throws(()=>context.stripeTourOffer_(1,p),/rate mismatch/);
+  assert.throws(()=>context.stripeTourOffer_('test@example.org',p),/rate mismatch/);
 });
 
 const allRate={date:'2028-04-01',scope:'all',values:[5280,6270,7480,550],at:'rev1',reason:'改定',version:1};
@@ -193,12 +198,36 @@ test('revised amount only after Checkout consent and on due date',()=>{
  assert.equal(s.method,'pm2');
 });
 test('impact separates holds and unidentified contracts, preserves historic totals',()=>{
- const s=regular();
- const rows=[[],[,,,,,'active',JSON.stringify(s)],[,,,,,'hold',JSON.stringify({...s,member:'2'})],[,,,,,'active','{}']];
+ const s={...regular(),email:'one@example.org'};
+ const rows=[[],[,s.email,,,,'active',JSON.stringify(s)],[,'two@example.org',,,,'hold',JSON.stringify({...s,email:'two@example.org'})],[,,,,,'active','{}']];
  const result=context.tfgImpact_(rows,allRate,[]);
  assert.equal(result.delta,330);
+ assert.equal(result.members[0][0],s.email);
  assert.equal(result.review,1);
  assert.equal(result.excluded,1);
  s.receipts=[{amount:4950,date:'2028-02-27'}];s.amount=5280;
  assert.equal(context.stripeReport_([[],[,,,,,'active',JSON.stringify(s)]],'2028-02')[1][2],4950);
+});
+
+test('mail keys normalize case and outside spaces only and reject ambiguous recipients',()=>{
+  const key=context.stripeEmail_;
+  assert.equal(key('  Test.User+TFG@Example.org  '),'test.user+tfg@example.org');
+  for(const address of ['testuser@example.org','test.user@example.org','test.user+2@example.org'])
+    assert.notEqual(key(address),key('test.user+tfg@example.org'));
+  for(const address of [null,1,'1','a@b','a..b@x.org','a@x..org','a@-x.org','a@x-.org',
+    'a @x.org','a@x.org, b@x.org','a@x.org\nb@x.org','a@x.org;b@x.org','a'.repeat(65)+'@x.org']){
+    assert.equal(key(address),'');
+    assert.equal(context.stripeRecipientAllowed_('live',address),false);
+  }
+});
+test('all-member rates exclude unbound, duplicate or master-ineligible addresses from the delta',()=>{
+  const email='new@example.org';
+  const row=[42,email,,,,'active',JSON.stringify({...regular(),email})];
+  for(const rows of [[[],row,row],[[],[42,'other@example.org',...row.slice(2)]],[[],row]]){
+    const result=context.tfgImpact_(rows,allRate,[],rows.length===2 && rows[1]===row?new Map([[email,null]]):undefined);
+    assert.equal(result.review,rows.length-1);
+    assert.equal(result.delta,0);
+    assert.equal(result.members[0][0],email);
+    assert.equal(result.members[0][1],null);
+  }
 });

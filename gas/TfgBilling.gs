@@ -174,11 +174,11 @@ function tfgScheduleToken_(data) {
 
 function tfgScheduleDraft_(input) {
   const {p,today,user}=tfgRateContext_();
-  const member=stripeTfgNumber_(input.member);
+  const email=stripeEmail_(input.email);
   const mode=p.getProperty('ANAUTS_STRIPE_MODE');
   const returnUrl=p.getProperty('ANAUTS_RETURN_URL')||'';
-  if (!member || !['test','live'].includes(mode) || !returnUrl.startsWith('https://'))
-    throw Error('会員番号または決済設定を確認してください');
+  if (!email || !['test','live'].includes(mode) || !returnUrl.startsWith('https://'))
+    throw Error('登録メールまたは決済設定を確認してください');
   const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName('StripeContracts');
   const rows=sheet.getDataRange().getValues();
   if (rows[0][8]!=='product') throw Error('決済台帳を初期化してください');
@@ -186,34 +186,35 @@ function tfgScheduleDraft_(input) {
   const enroll=input.action==='enroll';
   if (enroll) {
     const rates=tfgRateOn_(tfgRateList_(p),input.created).values;
-    s={...tfgCampaign_(input.created,input.start,input.benefit,rates),member,mode,returnUrl,
-      email:String(input.email||'').trim(),product:'MEMBERSHIP',receipts:[]};
-    if (input.created>today || s.due<today || !/^[a-z0-9_][a-z0-9._+-]*@[a-z0-9.-]+$/i.test(s.email))
-      throw Error('契約日・初回決済日・メールを確認してください');
+    s={...tfgCampaign_(input.created,input.start,input.benefit,rates),email,mode,returnUrl,
+      product:'MEMBERSHIP',receipts:[]};
+    if (input.created>today || s.due<today)
+      throw Error('契約日・初回決済日を確認してください');
   } else {
     if (!['read','amend'].includes(input.action)) throw Error('操作を確認してください');
-    index=rows.findIndex((row,i)=>i>0 && stripeTfgNumber_(row[0])===member &&
+    index=rows.findIndex((row,i)=>i>0 && stripeEmail_(row[1])===email &&
       (row[8]||'MEMBERSHIP')==='MEMBERSHIP' && row[5]!=='stopped');
     if (index<1) throw Error('有効な会費契約が見つかりません');
     const row=rows[index];
     s=JSON.parse(row[6]||'null');
-    if (!s?.schedule || s.member!==row[0] || s.email!==row[1] || s.mode!==mode ||
+    if (!s?.schedule || stripeEmail_(s.email)!==email || s.mode!==mode ||
         row[4]!== (s.schedule.initial?'ENROLL':'TRANSFER') || row[5]!=='active' || row[7] ||
         s.product!=='MEMBERSHIP' || s.intent || s.revision || s.due<today)
       throw Error('予定を変更できる有効なキャンペーンレギュラー契約ではありません');
   }
   if (enroll && !stripeRecipientAllowed_(mode,s.email,p.getProperty('ANAUTS_STRIPE_TEST_EMAIL')))
     throw Error('テスト用に指定したメールと一致しません。ANAUTS_STRIPE_TEST_EMAIL を確認してください');
-  if (stripeConflict_(rows,index,member,'MEMBERSHIP')) throw Error('既存の会費契約・下書きを確認してください');
-  if (!stripeTfgActive_(s,p)) throw Error('TFGの会員状態・メール・支払方法を確認してください。月額パンダ登録済みの入会計算書は移行手順を利用してください');
+  if (stripeConflict_(rows,index,email,'MEMBERSHIP')) throw Error('既存の会費契約・下書きを確認してください');
+  const master=stripeMasterIndex_(p);
+  if (!stripeTfgActive_(s,p,master)) throw Error('TFGの会員状態・メール・支払方法を確認してください。月額パンダ登録済みの入会計算書は移行手順を利用してください');
   const before=index>0?rows[index]:null;
-  const version=tfgScheduleToken_([today,user,mode,before?.slice(0,9)]);
+  const version=tfgScheduleToken_([today,user,mode,email,before?.slice(0,9)]);
   if (input.action==='amend' && version!==input.version) throw Error('契約が更新されました。再読込してください');
   if (input.action!=='read') tfgAmendSchedule_(s,input.pauses,input.lastMonth||'',today);
-  const locker=stripeConflict_(rows,index,member,'LOCKER');
+  const locker=stripeConflict_(rows,index,email,'LOCKER');
   const token=tfgScheduleToken_([version,locker,s]);
-  const view={version,token,mode,member,locker,...tfgScheduleSummary_(s)};
-  return {sheet,index,s,user,today,view,before};
+  const view={version,token,mode,email,locker,...tfgScheduleSummary_(s)};
+  return {sheet,index,s,user,today,view,before,reference:master.get(email).reference};
 }
 
 function tfgSchedulePreview(input) {
@@ -233,22 +234,19 @@ function tfgScheduleSave(input) {
   try {
     if (!['enroll','amend'].includes(input.action) || input.confirmed!==true)
       throw Error('確定前に内容を確認してください');
-    const {sheet,index,s,user,today,view,before}=tfgScheduleDraft_(input);
+    const {sheet,index,s,user,today,view,before,reference}=tfgScheduleDraft_(input);
     if (view.token!==input.token) throw Error('決済予定が変わりました。再確認してください');
     s.changes=s.changes||[];
     s.changes.push({user,at:new Date().toISOString(),action:input.action,pauses:s.schedule.pauses,lastMonth:s.schedule.lastMonth});
     if (index===-1) {
       s.id=Utilities.getUuid();
-      // Keep the member number numeric in both the sheet and state, even if
-      // Sheets drops leading zeros on append.
-      s.member=Number(s.member);
-      sheet.appendRow([s.member,s.email,s.amount,s.due,'ENROLL','setup',JSON.stringify(s),'','MEMBERSHIP']);
+      sheet.appendRow([reference,s.email,s.amount,s.due,'ENROLL','setup',JSON.stringify(s),'','MEMBERSHIP']);
     } else {
       if (JSON.stringify(sheet.getRange(index+1,1,1,9).getValues()[0])!==JSON.stringify(before.slice(0,9)))
         throw Error('契約が更新されました。再読込してください');
       sheet.getRange(index+1,7).setValue(JSON.stringify(s));
     }
     SpreadsheetApp.flush();
-    return {member:view.member,today,action:input.action};
+    return {email:view.email,today,action:input.action};
   } finally {lock.releaseLock();}
 }

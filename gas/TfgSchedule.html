@@ -10,7 +10,7 @@ button{cursor:pointer;font-weight:600;padding:8px 14px}button:disabled{opacity:.
 .primary{color:white;background:#006d60;border-color:#006d60}
 small{color:#546b79}aside,#msg{background:#eff7f6;padding:10px 12px;margin:10px 0;border-radius:6px;white-space:pre-line}
 #msg:empty,[hidden]{display:none!important}#msg.error{background:#fff0e9;color:#923a0f}
-#periods .line{margin:6px 0}#periods button{padding:7px 12px}
+#msg{overflow-wrap:anywhere}#periods .line{margin:6px 0}#periods button{padding:7px 12px}
 table{border-collapse:collapse;width:100%}th,td{padding:5px 10px;text-align:left;border-bottom:1px solid #e2e9ef}
 th{position:sticky;top:0;background:#edf2f6}td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
 #list{max-height:235px;overflow:auto}footer{margin-top:12px}footer label{display:block;font-weight:400;max-width:560px}
@@ -19,13 +19,12 @@ th{position:sticky;top:0;background:#edf2f6}td:last-child,th:last-child{text-ali
 <form>
 <div class="line">
 <label>操作<select id="action"><option value="simulate">試算のみ（会員情報不要）</option><option value="amend">既存の休会・退会予定</option><option value="enroll">新規カード契約（初月から）</option></select></label>
-<label>TFG会員番号<input id="member" required pattern="[0-9]{1,6}" placeholder="000001" maxlength="6" size="12"></label>
+<label>登録メールアドレス<input id="email" type="email" required autocomplete="off" size="28" maxlength="254" placeholder="name@example.com"></label>
 <button type="button" id="load">予定を読み込む</button>
 </div>
 <div hidden id="enrollment">
 <aside id="guide">初月会費は契約翌日に決済します。月額パンダ等で初月分を徴収済みの会員は対象外です。</aside>
 <div class="line" style="margin-bottom:12px">
-<label>登録メール<input type="email" id="email" required></label>
 <label>契約日<input type="date" id="created" required></label>
 <label>初回利用日<input type="date" id="start" required></label>
 <label>特典<select id="benefit"><option value="PT60_FREE">パーソナル無料</option><option value="SECOND_MONTH_FREE">2か月目会費無料</option></select></label>
@@ -55,14 +54,13 @@ function changeMode(){
  const simulation=$('#action').value==='simulate',fresh=$('#action').value!=='amend';
  $('#load').hidden=fresh;$('#edit').hidden=!fresh;$('#enrollment').hidden=!fresh;
  for(const el of document.querySelectorAll('#enrollment input'))el.disabled=!fresh;
- $('#member').disabled=simulation;$('#member').parentNode.hidden=simulation;
- $('#email').disabled=simulation||!fresh;$('#email').parentNode.hidden=simulation;
+ $('#email').disabled=simulation;$('#email').parentNode.hidden=simulation;
  $('#guide').textContent=simulation?'契約日時点の料金で試算します。会員台帳の参照・保存、メール送信、決済は行いません。':
    '初月会費は契約翌日に決済します。月額パンダ等で初月分を徴収済みの会員は対象外です。';
  $('#periods').replaceChildren();$('#last').value='';
- if(simulation){$('#email').value='';$('#member').value=''}
+ if(simulation)$('#email').value='';
 }
-$('form').oninput=e=>['action','member'].includes(e.target.id)?changeMode():reset();
+$('form').oninput=e=>(e.target.id==='action'||(e.target.id==='email'&&$('#action').value==='amend'))?changeMode():reset();
 function addPeriod(p={}){
  const row=document.createElement('div');row.className='line';
  row.innerHTML='<label>休会開始月<input required type="month"></label><label>月数<select></select></label><button type="button">削除</button>';
@@ -75,7 +73,7 @@ $('#add').onclick=()=>{reset();addPeriod()};
 function preview(read){
  reset();const request=serial;
  const simulation=$('#action').value==='simulate';
- const data={member:simulation?'':$('#member').value,action:read?'read':$('#action').value,version:version||'',
+ const data={action:read?'read':$('#action').value,version:version||'',
    email:simulation?'':$('#email').value,created:$('#created').value,start:$('#start').value,benefit:$('#benefit').value,
    pauses:Array.from(document.querySelectorAll('#periods .line'),r=>({from:r.querySelector('input').value,months:+r.querySelector('select').value})),
    lastMonth:$('#last').value};
@@ -83,7 +81,7 @@ function preview(read){
  google.script.run.withFailureHandler(e=>{if(request===serial)message(e.message,true)}).withSuccessHandler(v=>{
   if(request!==serial)return;
   if(read){version=v.version;$('#periods').replaceChildren();v.pauses.forEach(addPeriod);$('#last').value=v.lastMonth;$('#edit').hidden=false}
-  const heading=simulation?'【試算】':(v.mode==='live'?'【本番】':'【テスト】')+v.member+'　';
+  const heading=simulation?'【試算】':(v.mode==='live'?'【本番】':'【テスト】')+v.email+'　';
   const summary=[heading+'表示分の合計 '+yen(v.rows.reduce((sum,row)=>sum+row[3],0))+'（精算金を除く・最大18回）'];
   if(!v.lastMonth||v.lastMonth>=v.loyalty)summary.push('長期継続割引　'+v.loyalty+' 利用分から月額 '+yen(v.rates[1]));
   if(v.early)summary.push('早期退会　'+(v.estimate?'精算見込み '+yen(v.estimate.total)+'（最終月まで予定どおり支払った場合）　':'')+'精算画面で別途確認してください。');
@@ -100,7 +98,7 @@ function preview(read){
   if(!read&&!simulation)pending={...data,token:v.token};
  }).tfgSchedulePreview(data);
 }
-$('#load').onclick=()=>{if($('#member').reportValidity())preview(true)};
+$('#load').onclick=()=>{if($('#email').reportValidity())preview(true)};
 $('form').onsubmit=e=>{e.preventDefault();preview($('#action').value==='amend'&&!version)};
 $('#confirm').onchange=()=>$('#save').disabled=!$('#confirm').checked;
 $('#save').onclick=()=>{
@@ -108,7 +106,7 @@ $('#save').onclick=()=>{
  const data={...pending,confirmed:true};
  reset();$('form').inert=true;message('保存中…');
  google.script.run.withFailureHandler(e=>{$('form').inert=false;message(e.message,true)}).withSuccessHandler(v=>{
- $('form').inert=false;$('form').reset();changeMode();message(v.member+'　'+(v.action==='enroll'?'次回処理でカード登録案内を開始します。':'会費の予定を更新しました。'));
+ $('form').inert=false;$('form').reset();changeMode();message(v.email+'　'+(v.action==='enroll'?'次回処理でカード登録案内を開始します。':'会費の予定を更新しました。'));
  }).tfgScheduleSave(data);
 };
 changeMode();

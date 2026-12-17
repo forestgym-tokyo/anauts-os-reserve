@@ -15,7 +15,7 @@ const ctx=load();
 const rates=[4950,5940,7480,550],pt='PT60_FREE',free='SECOND_MONTH_FREE';
 const campaign=(day=28,start=29,benefit=pt)=>({
   ...ctx.tfgCampaign_('2026-12-'+day,'2026-12-'+start,benefit,rates),
-  id:'id',customer:'cus',session:'cs',method:'pm',receipts:[],retryDays:[3,7,14],member:1
+  id:'id',customer:'cus',session:'cs',method:'pm',receipts:[],retryDays:[3,7,14],email:'test@example.org'
 });
 const pause={from:'2027-03',months:3};
 const amend=(s,pauses=[pause],lastMonth='',today=s.contractDate)=>ctx.tfgAmendSchedule_(s,pauses,lastMonth,today);
@@ -165,19 +165,20 @@ test('transfer skips all enrollment amounts and only grants the terms of the ori
 });
 
 test('membership and locker coexist, but duplicate or relabelled agreements are blocked',()=>{
-  const rows=[[],[1,,,,,'active',JSON.stringify({member:1})]];
-  assert.equal(ctx.stripeConflict_(rows,2,'000001','MEMBERSHIP'),true);
-  assert.equal(ctx.stripeConflict_(rows,2,'000001','LOCKER'),false);
+  const email='test@example.org';
+  const rows=[[],[1,' TEST@EXAMPLE.ORG ',,,,'active',JSON.stringify({member:1,email})]];
+  assert.equal(ctx.stripeConflict_(rows,2,email,'MEMBERSHIP'),true);
+  assert.equal(ctx.stripeConflict_(rows,2,email,'LOCKER'),false);
   rows[1][8]='LOCKER';
-  for(const product of ['MEMBERSHIP','LOCKER'])assert.equal(ctx.stripeConflict_(rows,2,1,product),true);
+  for(const product of ['MEMBERSHIP','LOCKER'])assert.equal(ctx.stripeConflict_(rows,2,email,product),true);
   rows[1][5]='stopped';
-  assert.equal(ctx.stripeConflict_(rows,2,1,'LOCKER'),false);
+  assert.equal(ctx.stripeConflict_(rows,2,email,'LOCKER'),false);
 });
 
 test('rate preview and fresh consent reflect pause, prepaid and long-term amounts',()=>{
   const s=campaign();amend(s);s.due='2027-02-27';
   const rate={date:'2027-03-01',values:[4950,6150,7480,600],scope:'all',at:'rev'};
-  const impact=date=>ctx.tfgImpact_([[],[,,,,,'active',JSON.stringify(s)]],{...rate,date},[]);
+  const impact=date=>ctx.tfgImpact_([[],[,s.email,,,,'active',JSON.stringify(s)]],{...rate,date},[]);
   assert.equal(impact(rate.date).delta,150);
   assert.equal(impact('2027-04-01').delta,0);
   assert.equal(impact('2028-04-01').delta,210);
@@ -235,7 +236,7 @@ function fakeProject() {
       amount,amount_received:confirmed?amount:0,metadata:{contract:'abc',due:c.day},currency:'jpy'};
     throw Error('unexpected request');
   };
-  const data={member:'000001',action:'enroll',created:c.day,start:'2026-12-29',benefit:pt,
+  const data={action:'enroll',created:c.day,start:'2026-12-29',benefit:pt,
     email:'test@example.org',pauses:[],lastMonth:''};
   return {c,props,rows,master,notices,calls,data,run:c.runAnautsRecurring_};
 }
@@ -262,8 +263,8 @@ test('private dialog preview, save, consent, amendment and time trigger through 
   assert.equal(rows[1][5],'active');
   assert.equal(notices.length,1);
   assert.match(notices[0][2],/5429円/);
-  const read=c.tfgSchedulePreview({action:'read',member:1});
-  const edit={member:1,action:'amend',version:read.version,pauses:[pause],lastMonth:'2028-01'};
+  const read=c.tfgSchedulePreview({action:'read',email:'TEST@example.org'});
+  const edit={email:data.email,action:'amend',version:read.version,pauses:[pause],lastMonth:'2028-01'};
   const amended=c.tfgSchedulePreview(edit);
   assert.equal(amended.early,true);
   const change={...edit,token:amended.token,confirmed:true};
@@ -290,7 +291,7 @@ test('duplicate inserted after preparing an intent prevents confirmation',()=>{
   c.tfgScheduleSave({...data,token:c.tfgSchedulePreview(data).token,confirmed:true});
   for(let i=0;i<4;i++)run();
   c.day='2026-12-29';run();
-  rows.push(['000001','','','','READY','draft','','','MEMBERSHIP']);
+  rows.push(['999999','TEST@EXAMPLE.ORG','','','READY','draft','','','MEMBERSHIP']);
   run();
   assert.equal(calls.includes('payment_intents/pi/confirm'),false);
   assert.ok(rows[1][7]);
@@ -339,7 +340,7 @@ test('Panda enrollment only enters the regular cycle after explicit transfer, ne
   const offer={plan:'キャンペーンレギュラー',amount:4950,due:'2027-01-27',review:'2027-12-27',contractDate:'2026-12-28'};
   master[0].push('note');
   master[1].push('支払方法=クレジット\nTOUR_CALC_COMPLETION='+encodeURIComponent(JSON.stringify({recurring:offer})));
-  rows.push([1,'','','','IMPORT','','','','MEMBERSHIP']);
+  rows.push(['','test@example.org','','','IMPORT','','','','MEMBERSHIP']);
   run();run();
   assert.equal(rows[1][4],'READY');
   assert.equal(calls.length,0);
@@ -359,8 +360,8 @@ test('withdrawal after the last prepaid debit closes before an all-member price 
   const rate={scope:'all',date:'2027-07-01',values:[5300,6300,7480,600],at:'rev'};
   props.TFG_RATE_HISTORY=JSON.stringify([rate]);
   c.day='2027-06-01';
-  const version=c.tfgSchedulePreview({action:'read',member:1}).version;
-  const change={action:'amend',member:1,version,pauses:[],lastMonth:'2027-06'};
+  const version=c.tfgSchedulePreview({action:'read',email:'TEST@example.org'}).version;
+  const change={action:'amend',email:s.email,version,pauses:[],lastMonth:'2027-06'};
   const draft=c.tfgSchedulePreview(change);
   assert.equal(draft.rows.length,0);
   c.tfgScheduleSave({...change,token:draft.token,confirmed:true});
@@ -413,4 +414,100 @@ test('Stripe test connection performs one GET with test credentials and never re
   assert.doesNotMatch(check(),/sensitive|接続を確認/);
   props.ANAUTS_STRIPE_MODE='live';
   assert.throws(()=>c.stripeRequest_('balance',null,null,'test'),/mismatch/);
+});
+
+test('enrollment and lookup need only a unique email, including on a master without memberNo',()=>{
+  const {c,master,data,rows,run,notices}=fakeProject();
+  master.forEach(r=>r.shift());
+  master[1][0]=' TEST@EXAMPLE.ORG ';
+  const input={...data,email:' Test@example.ORG '};
+  for(const address of ['', '000001', 'unknown@example.org'])
+    assert.throws(()=>c.tfgSchedulePreview({...input,email:address,member:1}));
+  const draft=c.tfgSchedulePreview(input);
+  assert.equal(draft.email,data.email);
+  const save={...input,confirmed:true,token:draft.token};
+  master.push([data.email,'退会済','カード','別人']);
+  assert.throws(()=>c.tfgScheduleSave(save));
+  master.pop();
+  assert.equal(c.tfgScheduleSave(save).email,data.email);
+  assert.equal(rows[1][0],'');
+  assert.equal(rows[1][1],data.email);
+  assert.equal(Object.hasOwn(JSON.parse(rows[1][6]),'member'),false);
+  rows[1][0]='999999';
+  for(let i=0;i<4;i++)run();
+  assert.equal(notices[0][0],data.email);
+  assert.equal(c.tfgSchedulePreview({action:'read',email:data.email}).email,data.email);
+  assert.throws(()=>c.tfgSchedulePreview({action:'read',member:'999999'}));
+});
+test('number changes and duplicates never affect an existing charge with a unique email',()=>{
+  const {c,master,data,rows,run,calls}=fakeProject();
+  master.push(['000001','another@example.org','ACT','カード','別人']);
+  c.tfgScheduleSave({...data,confirmed:true,token:c.tfgSchedulePreview(data).token});
+  for(let i=0;i<4;i++)run();
+  rows[1][0]='2';
+  c.day='2026-12-29';run();
+  master[1][0]='';
+  rows[1][1]='  TEST@example.ORG ';
+  run();run();
+  assert.equal(calls.filter(p=>p.endsWith('/confirm')).length,1);
+  assert.equal(JSON.parse(rows[1][6]).receipts.length,1);
+});
+test('a duplicate or missing master email or an edited sheet email prevents confirmation, STOP still works',()=>{
+  for(const variant of ['duplicate','missing','sheet']){
+    const {c,master,data,rows,run,calls,props}=fakeProject();
+    c.tfgScheduleSave({...data,confirmed:true,token:c.tfgSchedulePreview(data).token});
+    for(let i=0;i<4;i++)run();
+    c.day='2026-12-29';run();
+    assert.equal(rows[1][5],'prepared');
+    if(variant==='duplicate')master.push(['9',' TEST@example.ORG ','ACT','カード','別名']);
+    if(variant==='missing')master[1][1]='other@example.org';
+    if(variant==='sheet'){
+      rows[1][1]='other@example.org';
+      props.ANAUTS_STRIPE_TEST_EMAIL=rows[1][1];
+      assert.equal(c.stripeConflict_(rows,2,data.email,'MEMBERSHIP'),true);
+      assert.equal(c.stripeConflict_(rows,2,rows[1][1],'MEMBERSHIP'),true);
+    }
+    run();
+    assert.ok(rows[1][7]);
+    assert.equal(calls.some(path=>path.endsWith('/confirm')),false);
+    const api=c.stripeRequest_;
+    c.stripeRequest_=(path,...args)=>path.endsWith('/cancel')?{status:'canceled'}:api(path,...args);
+    rows[1][4]='STOP';run();
+    assert.equal(rows[1][5],'stopped');
+  }
+});
+test('recheck recipient after Stripe returns and before sending an invite or confirming an intent',()=>{
+  for(const notify of [true,false]){
+    const {c,rows,run,calls,notices,data}=fakeProject();
+    c.tfgScheduleSave({...data,confirmed:true,token:c.tfgSchedulePreview(data).token});
+    run();run();
+    if(!notify){run();run();c.day='2026-12-29';run()}
+    const api=c.stripeRequest_;
+    c.stripeRequest_=(path,...args)=>{
+      const response=api(path,...args);
+      if(path.startsWith('checkout/sessions/')||path==='payment_intents/pi')rows[1][1]='other@example.org';
+      return response;
+    };
+    run();
+    assert.equal(notices.length,notify?0:1);
+    assert.equal(calls.some(path=>path.endsWith('/confirm')),false);
+    assert.match(rows[1][7],/メール/);
+  }
+});
+test('draft binds the original email and requires a fresh import for legacy drafts',()=>{
+  const {rows,master,props,calls,run}=fakeProject();
+  const offer={plan:'キャンペーンレギュラー',amount:4950,due:'2027-01-27',review:'2027-12-27',contractDate:'2026-12-28'};
+  master[0].push('note');
+  master[1].push('TOUR_CALC_COMPLETION='+encodeURIComponent(JSON.stringify({recurring:offer})));
+  master.push(['000001','another@example.org',...master[1].slice(2)]);
+  rows.push([1,'test@example.org',4950,offer.due,'TRANSFER','draft','','','MEMBERSHIP']);
+  run();assert.match(rows[1][7],/IMPORT/);
+  rows[1][4]='IMPORT';run();
+  assert.equal(JSON.parse(rows[1][6]).draftEmail,'test@example.org');
+  rows[1][4]='TRANSFER';
+  props.ANAUTS_STRIPE_TEST_EMAIL=rows[1][1]='another@example.org';
+  run();
+  assert.match(rows[1][7],/メール/);
+  assert.equal(calls.length,0);
+  rows[1][4]='STOP';run();assert.equal(rows[1][5],'stopped');
 });
