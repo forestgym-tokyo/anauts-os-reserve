@@ -10,7 +10,7 @@ const dest=process.argv[2];
 if (!dest) throw Error('出力先に新規フォルダを指定してください');
 const files=['97_StripeRecurring.gs','98_TfgRates.gs','TfgBilling.gs','TfgMigration.gs',
   'TfgCutover.gs','TfgCoverage.gs','TfgDrafts.gs','TfgTransfers.gs',
-  'TfgMigration.html','TfgRates.html','TfgSchedule.html'];
+  'TfgConsole.gs','TfgConsole.html','TfgMigration.html','TfgRates.html','TfgSchedule.html'];
 const ignored=readFileSync(resolve(root,'.claspignore'),'utf8').split(/\r?\n/);
 const sources=files.map(name=>{
   if (!ignored.includes(name)) throw Error('公開用 clasp の除外設定を確認してください '+name);

@@ -400,7 +400,7 @@ function tfgPandaSource_(input,{p,today},forDrafts=false) {
       throw Error('下書きには退会申請と休会届の照合が必要です');
     if (requests.getLastRow()===1)
       tfgMigrationRows_(requests.getDataRange().getDisplayValues(),['メールアドレス','退会期日']);
-    if (['member','email','JPY','first_date','command','status','state','error','product'].some((h,i)=>ledger[0][i]!==h))
+    if (stripeContractHeaders_().some((h,i)=>ledger[0][i]!==h))
       throw Error('StripeContracts の見出しを確認してください');
   }
   const contractCols=['契約番号','商品','名前','開始日','終了日','次回決済日','メールアドレス'];

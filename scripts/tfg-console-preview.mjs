@@ -1,0 +1,101 @@
+// Self-contained offline build. Only synthetic ledger projections and the
+// pure campaign calculator enter this file. There is no Apps Script endpoint.
+import {readFileSync,writeFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
+import {runInNewContext} from 'node:vm';
+const read=name=>readFileSync(new URL('../gas/'+name,import.meta.url),'utf8');
+
+function sample(ctx){
+  const today='2027-02-18',rates=ctx.tfgRateList_({getProperty:()=>null});
+  const rows=[['member','email','JPY','first_date','command','status','state','error','product']];
+  const charge=(date,amount,month='',kind='regular')=>({date,amount,kind,month});
+  const add=(alias,status,fields={},locker=false)=>{
+    const product=locker?'LOCKER':'MEMBERSHIP',email=alias+'@example.org';
+    const s={id:'demo-'+rows.length,product,email,mode:'test',due:'2027-02-27',anchor:27,
+      receipts:[],amount:locker?1100:4950,method:'synthetic',...fields};
+    const command=s.migration?'MIGRATE':s.schedule?.initial?'ENROLL':s.rateReview?'TRANSFER':'START';
+    rows.push(['',email,s.amount,s.due,command,status,JSON.stringify(s),'',product]);
+  };
+  const regular=(alias,created,start,benefit='PT60_FREE',pause=false)=>{
+    const campaign=ctx.tfgCampaign_(created,start,benefit,rates[0].values);
+    if(pause)ctx.tfgAmendSchedule_(campaign,[{from:'2027-03',months:3}],'',created);
+    const receipts=[];
+    for(let i=0;i<30&&campaign.due<today;i++){
+      const item=ctx.tfgInstallment_(campaign);
+      receipts.push(charge(campaign.due,item.amount,item.month,item.kind));campaign.due=item.next;
+    }
+    add(alias,'active',{...campaign,receipts});
+  };
+  regular('haru','2027-01-31','2027-02-01');
+  regular('minato','2027-02-02','2027-02-04','SECOND_MONTH_FREE');
+  regular('aoi','2027-02-04','2027-02-08');
+  regular('sora','2027-02-12','2027-02-14');
+  regular('akari','2026-12-28','2026-12-29','PT60_FREE',true);
+  regular('hinata','2025-12-23','2025-12-28');
+  regular('rei','2026-05-18','2026-05-21');
+  regular('yuki','2026-11-15','2026-11-16');
+  regular('kaede','2026-06-23','2026-06-24');
+  add('akari','active',{receipts:[charge('2027-01-27',1100,'2027-02','locker')]},true);
+  add('ren','active',{receipts:[charge('2027-01-27',1100,'2027-02','locker')]},true);
+  add('nagi','retry',{amount:4840,due:'2027-02-15',anchor:15,retry:{date:'2027-02-22'}});
+  add('sumire','authentication',{amount:4180,due:'2027-02-16',anchor:16});
+  add('itsuki','processing',{amount:1100,anchor:18,due:today},true);
+  add('kohaku','stopped',{receipts:[charge('2027-01-27',4950,'2027-02')]});
+  for(const [alias,status,locker] of [['mio','registered',false],['riku','waiting',true],
+    ['kaoru','expired',false],['chihiro','queued',false],['aoba','active',false]]){
+    const migration={sourceId:String(rows.length),first:'2027-02-27',price:locker?1100:4950};
+    if(status!=='queued')migration.sentOn='2027-02-16';
+    if(['active','registered'].includes(status))migration.registeredOn='2027-02-17';
+    const s={migration,method:['active','registered'].includes(status)?'synthetic':'',consentChecked:today};
+    if(status==='active'){
+      Object.assign(migration,{approvedBy:'staff@example.org',activatedAt:today,proof:'sample',stop:today});
+      migration.approval=ctx.tfgTransferApproval_({...s,id:'demo-'+rows.length,email:alias+'@example.org',
+        product:'MEMBERSHIP',mode:'test'});
+    }
+    add(alias,status,s,locker);
+  }
+  return ctx.tfgConsoleSnapshot_(rows,today,rates,'test');
+}
+
+export function buildTfgPreview(){
+  const ctx={Utilities:{DigestAlgorithm:{},computeDigest:(_,text)=>createHash('sha256').update(text).digest(),
+    base64EncodeWebSafe:value=>value.toString('base64url')}};
+  for(const name of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgTransfers','TfgConsole'])
+    runInNewContext(read(name+'.gs'),ctx);
+  const data=JSON.stringify(sample(ctx)).replaceAll('<','\\u003c');
+  const pure=['tfgMonth_','tfgValidDate_','tfgCampaign_','tfgFirstDebit_','tfgAfterMonths_','tfgLoyaltyMonth_',
+    'tfgInstallment_','tfgAmendSchedule_','tfgProjection_','tfgSettlementEstimate_','tfgScheduleSummary_','tfgRateOn_'];
+  const engine=pure.map(k=>ctx[k].toString()).join('\n');
+  const payload='<script>\nwindow.TFG_DEMO='+data+';\nwindow.demoQuote=(input)=>{\n'+engine+
+    '\nconst rates=tfgRateOn_(window.TFG_DEMO.rates,input.created).values;'+
+    '\nconst s=tfgCampaign_(input.created,input.start,input.benefit,rates);'+
+    '\ntfgAmendSchedule_(s,input.pauses,input.lastMonth,input.created);return tfgScheduleSummary_(s);\n};\n</script>';
+  // The standalone page cannot send emails, upload a CSV or reach the private ledger.
+  const policy="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; form-action 'none'; base-uri 'none'";
+  return read('TfgConsole.html').replace('<!--OFFLINE_DATA-->',()=>payload)
+    .replace('<head>','<head><meta http-equiv="Content-Security-Policy" content="'+policy+'">');
+}
+
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+  const html=buildTfgPreview();
+  if(process.argv[2]==='--serve'){
+    const server=createServer((req,res)=>{
+      const file=req.url==='/TFG-console.html';
+      if(!['GET','HEAD'].includes(req.method)||!file&&req.url!=='/'){
+        res.writeHead(404);res.end();return;
+      }
+      res.setHeader('Content-Type','text/html; charset=utf-8');
+      res.setHeader('Cache-Control','no-store');
+      res.setHeader('X-Content-Type-Options','nosniff');
+      res.setHeader('Referrer-Policy','no-referrer');
+      if(file)res.setHeader('Content-Disposition','attachment; filename="TFG-console.html"');
+      res.end(html);
+    });
+    server.listen(3000,'0.0.0.0',()=>console.log('TFG preview ready on port 3000'));
+  }else{
+    if(!process.argv[2])throw Error('出力ファイル名または --serve を指定してください');
+    writeFileSync(process.argv[2],html,{flag:'wx',mode:0o600});
+  }
+}

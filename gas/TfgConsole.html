@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TFG 決済管理 | A-nauts OS</title>
+<style>
+:root{--ink:#152638;--quiet:#627387;--line:#e0e7ec;--sea:#096c60;--light:#e5f5ef;--nav:#102739;--gold:#985400;--blue:#205cb1}
+*{box-sizing:border-box}body{margin:0;background:#f4f7f9;color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans JP","Yu Gothic UI",sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit;border:1px solid #d5dfe6;background:white;border-radius:8px;min-height:36px;padding:7px 12px}
+button,select{cursor:pointer}button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:600;white-space:nowrap}
+button:hover:not(:disabled){background:#f1f7f7;border-color:#9fbcb9}button:disabled{cursor:default;opacity:.4}
+:focus-visible{outline:3px solid #4096e1;outline-offset:2px}
+[hidden]{display:none!important}svg.icon{width:17px;height:17px;vertical-align:middle;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+h1,h2,h3,p{margin:0}h1{font-size:25px;letter-spacing:.02em;line-height:1.4}h2{font-size:17px}h3{font-size:14px}
+small,.hint{color:var(--quiet);font-size:12px}b{font-weight:650}strong{font-weight:700}
+.primary{background:var(--sea);color:white;border-color:var(--sea)}.primary:hover:not(:disabled){background:#03564c}
+aside{position:fixed;inset:0 auto 0 0;width:200px;background:var(--nav);color:white;display:flex;flex-direction:column;padding:0 14px;overflow:auto}
+.brand{height:76px;display:flex;align-items:center;gap:10px;flex-shrink:0;padding-left:9px;font-size:19px;font-weight:700;letter-spacing:-.02em}
+.brand svg{height:34px;width:34px;border-radius:9px}.brand span{font-weight:400;color:#c9d9e5}
+nav{display:grid;gap:4px}nav .category{font-size:11px;letter-spacing:.14em;color:#9badbf;margin:24px 12px 5px}
+nav button,.asideAction{border:none;background:transparent;justify-content:flex-start;color:#cbdae5;font-weight:500;padding:12px 13px;gap:12px;width:100%}
+nav button[aria-current=page]{background:#225349;color:#e2fff6;box-shadow:inset 3px 0 #64d7b8;font-weight:650}
+nav button:hover:not(:disabled),.asideAction:hover:not(:disabled){background:#233e51;color:white}
+nav i{margin-left:auto;border-radius:6px;background:#3a4952;font:600 12px/21px system-ui;padding:0 6px;color:#ffd89d}
+.foot{margin-top:auto;padding:40px 0 18px}.foot small{color:#b4c6d4;display:block;margin:5px 12px}
+.foot .asideAction{font-size:12px}.foot hr{border:0;border-top:1px solid #314657;margin:10px 8px}
+.shell{margin-left:200px}.top,.title,.bar,footer,.row,.group{display:flex;align-items:center;gap:10px}
+.top,.title,.bar,footer{justify-content:space-between}.top{height:63px;padding:0 3.1%;background:white;border-bottom:1px solid var(--line)}
+.top b{letter-spacing:.05em}.top .sep{color:#b6c2d0}.scope{font-weight:600;color:#4a5f75;font-size:13px}
+.pill{border-radius:7px;padding:4px 9px;font-size:12px;font-weight:600;white-space:nowrap;color:#55667a;background:#eaf0f5;display:inline-flex;align-items:center;gap:6px}
+.pill:before{content:"";width:6px;height:6px;background:currentColor;border-radius:50%}
+.ok{color:var(--sea);background:var(--light)}.pending{color:var(--blue);background:#eaf2ff}.warning{color:var(--gold);background:#fff2de}
+.danger{color:#b03534;background:#fcecea}.segment{display:inline-flex;gap:2px;background:#eef2f6;padding:3px;border-radius:8px}
+.segment button{background:transparent;border:0;color:#617184;font-size:12px;padding:5px 11px;min-height:27px}
+.segment button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 4px #1835511f}
+main{max-width:1520px;margin:0 auto;padding:25px 3.1% 36px}.title{margin-bottom:20px;flex-wrap:wrap}
+.title p{font-size:12px;color:var(--quiet);margin-top:4px}.group,.bar,.row{flex-wrap:wrap}
+.monthBox{display:inline-flex;align-items:center;background:#fff;border:1px solid #d5dfe6;border-radius:8px}
+.monthBox button{background:none;border:0;padding:8px 10px;border-radius:7px}
+#monthText{min-width:92px;font-size:14px}#monthPicker{border-radius:12px;border:none;padding:22px;width:325px}
+#monthPicker input{width:100%;margin:20px 0}
+.panel,.tile{border:1px solid var(--line);border-radius:13px;background:white;box-shadow:0 2px 4px #132a4103}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:18px}
+.tile{padding:16px 17px;text-align:left;align-items:stretch;display:flex;flex-direction:column;gap:5px;min-width:0;white-space:normal}
+.tile .row{color:#53687c;font-weight:500;font-size:13px;gap:8px}.tile .row svg{width:18px;height:18px}
+.tile strong{font-size:clamp(21px,2.05vw,29px);font-weight:700;line-height:1.4;letter-spacing:-.025em}
+.tile strong em{font-size:14px;font-style:normal;margin-left:5px;letter-spacing:0;font-weight:600}
+.tile small{font-weight:400;font-size:12px}.tile[aria-pressed=true]{border-color:#1c8c79;box-shadow:0 0 0 1px #1c8c79}
+.tile .successText{color:var(--sea)}.tile .warnText{color:#ab5909}.tile .dueText{color:#285da3}
+.panel{overflow:hidden}.panel+.panel{margin-top:18px}.bar{padding:16px 19px}.bar .group{gap:8px}
+.bar select,.bar input,.bar button{font-size:13px;height:36px;padding:6px 10px}
+.search{position:relative;display:flex;align-items:center}.search .icon{position:absolute;left:10px;color:#71879c;pointer-events:none}
+.search input{padding-left:34px;width:205px}#filtered{font-size:12px;font-weight:500;color:var(--quiet);margin-left:7px}
+.tableWrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+td,th{white-space:nowrap;padding:12px 18px;vertical-align:middle;border-top:1px solid #e8edf1}
+th{font-size:12px;color:#617487;background:#f6f8fa;font-weight:550}td small{display:block;margin-top:2px;font-size:11px}
+td b{font-size:13px}td.money{font-weight:650;font-size:14px}td.money,th.money{text-align:right}
+td.open,th.open{padding-left:0;width:36px;text-align:right}
+tr[data-line]{cursor:pointer}tr[data-line]:hover,tr[data-line]:focus-within{background:#f3faf8}
+td.open button{background:none;min-height:28px;padding:3px;border:0;color:#7890a1}
+.product{font-size:12px;color:#3d5164}.address{overflow-wrap:anywhere;white-space:normal;min-width:145px;max-width:340px;font-weight:600}
+footer{border-top:1px solid var(--line);padding:12px 18px;color:var(--quiet);font-size:12px;flex-wrap:wrap}
+footer button{min-height:29px;padding:4px 8px}.empty{padding:52px 24px;text-align:center;border-top:1px solid var(--line)}
+.empty p{font-size:13px;color:var(--quiet);margin:7px auto 18px}
+#note{margin-top:14px;line-height:1.7}.block{padding:20px}.errorBox{padding:17px;border-radius:8px;background:#fff0df;color:#834809;margin-bottom:16px}
+#detail{position:fixed;inset:0 0 0 auto;border:none;color:inherit;margin:0;width:min(560px,100vw);height:100%;max-height:100%;max-width:100%;padding:0;box-shadow:-12px 0 32px #0c253826}
+dialog::backdrop{background:#1026376e}#detail .bar{position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line);z-index:1}
+#detail .bar button{width:34px}#detail h2{overflow-wrap:anywhere;margin:7px 0;font-size:19px}#detail h3{margin:22px 0 8px}
+#detail td,#detail th,.compact td,.compact th{padding:10px 12px}#detail td:nth-child(3),.compact td:nth-child(3){white-space:normal}
+.fact{display:grid;grid-template-columns:1fr 1fr;gap:14px;border:1px solid var(--line);background:#f7f9fb;border-radius:10px;padding:16px;margin-top:18px}
+.fact small,.fact b{display:block}.fact b{font-size:15px;margin-top:3px}.fact div{min-width:0;overflow-wrap:anywhere}
+.notice{background:#ebf3f6;color:#33566c;font-size:13px;padding:12px 15px;border-radius:8px;margin-top:12px}
+.tableWrap.compact{border:1px solid var(--line);border-radius:10px}.compact th{border-top:0}
+#quote{display:grid;grid-template-columns:minmax(265px,32%) minmax(0,1fr);gap:18px;align-items:start}
+#quote .panel{margin-top:0}#quote form label{display:grid;gap:5px;font-size:12px;font-weight:550;margin-top:13px}
+#quote form input,#quote form select{font-size:14px;width:100%;min-width:0;font-weight:400}#quote form button{width:100%;margin-top:15px}
+#quoteResult .fact{margin:0 0 12px}.ratesIntro{padding:16px 20px;font-size:13px;line-height:1.8;color:#53687b}
+@media(max-width:1160px){aside{width:174px;padding:0 10px}.shell{margin-left:174px}.brand{font-size:17px}
+ main{padding:20px 2.4%}.top{padding:0 2.4%}.tile{padding:13px}.metrics{gap:9px}
+ td,th{padding:11px 12px}.bar{padding:14px}.bar .group{gap:6px}.search input{width:185px}}
+@media(max-width:1000px){aside{position:static;width:100%;overflow:visible;padding:0 15px}.shell{margin:0}
+ .foot{display:block;position:absolute;top:4px;right:12px;padding:0}.foot hr,.foot small{display:none}
+ .foot .asideAction{padding:8px 10px;gap:6px}.brand{height:52px;font-size:16px}.brand svg{width:28px;height:28px}nav{display:flex;overflow:auto;scrollbar-width:none}
+ nav .category{display:none}nav button{padding:9px 12px;gap:7px;width:auto;font-size:13px;margin-bottom:6px}
+ nav button[aria-current=page]{box-shadow:inset 0 -3px #64d7b8}nav i{padding:0 4px}
+ .top{height:auto;padding:10px 2.4%}.title{margin-bottom:16px}#quote{grid-template-columns:265px minmax(0,1fr)}}
+@media(max-width:740px){main{padding:16px 13px}.top{padding:8px 13px}.top .sep,.top .scope{display:none}
+ .top .row{gap:4px}.pill{font-size:11px}.segment button{padding:5px 8px}.metrics{grid-template-columns:1fr 1fr;gap:9px;margin-bottom:14px}
+ .tile{padding:12px;gap:4px}.tile .row{font-size:12px}.tile small{font-size:11px}.tile strong{font-size:22px}
+ h1{font-size:21px}.title .group{gap:6px}.title .group button{font-size:13px}.bar .group{flex:1 0 100%;flex-wrap:wrap}
+ .bar .search,.bar .search input{width:100%}.bar .group select{flex:1;min-width:0}.bar .group button{padding:6px 8px}
+ #grid thead{display:none}#grid tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:13px 15px;border-top:1px solid var(--line)}
+ #grid td{display:block;padding:0;border:0;align-self:center}#grid .address{grid-area:1/1;min-width:0}#grid .money{grid-area:1/2}
+ #grid .date{grid-area:2/1;color:var(--quiet);font-size:12px}#grid .status{grid-area:2/2;text-align:right}
+ #grid td.product{grid-area:3/1;white-space:normal}#grid .open{grid-area:3/2;height:22px}
+ #grid .open button{min-height:22px}#quote{grid-template-columns:1fr}.block{padding:15px}
+ .compact td,.compact th,#detail td,#detail th{font-size:11px;padding:8px 5px}
+ .compact td:nth-child(3){min-width:62px}.title .actions{width:100%;justify-content:space-between}.bar{padding:13px}
+ .top .pill:before{display:none}.top .pill{padding:4px 6px}.brand{padding-left:4px}
+ .tile strong em{font-size:12px}.tile .icon{display:none}.monthBox button{padding:7px}.hint{font-size:11px}}
+@media(max-width:740px){
+ nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding-bottom:10px}
+ nav button{justify-content:center;font-size:12px;padding:7px 2px;margin:0;gap:5px}
+ nav button .icon{width:15px;height:15px}nav i{margin-left:2px}
+ .brand{height:47px}.top{flex-wrap:wrap}.title p{line-height:1.7}
+ .tile strong{overflow-wrap:anywhere}.metrics{gap:8px}.tile .row{font-size:12px}.tile .row svg{display:none}
+ .compact th,.compact td{white-space:normal}.compact .money{white-space:nowrap}
+ #grid .open{justify-self:end}.block{overflow-wrap:anywhere}
+}
+</style></head>
+<body>
+<aside>
+<div class="brand"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-hidden="true">
+  <rect width="512" height="512" fill="#ffffff"/>
+  <g transform="translate(-22 42) scale(1.09)" stroke="#ffffff" stroke-width="5">
+    <circle cx="230" cy="72" r="25" fill="#f05252"/>
+    <circle cx="285" cy="68" r="25" fill="#ef4444"/>
+    <circle cx="340" cy="68" r="25" fill="#f05252"/>
+    <circle cx="202" cy="122" r="25" fill="#55ace7"/>
+    <circle cx="257" cy="120" r="25" fill="#3d9ddd"/>
+    <circle cx="312" cy="118" r="25" fill="#ef4444"/>
+    <circle cx="367" cy="120" r="25" fill="#f05252"/>
+    <circle cx="174" cy="174" r="25" fill="#58afe9"/>
+    <circle cx="229" cy="172" r="25" fill="#46a3e2"/>
+    <circle cx="284" cy="170" r="25" fill="#f04444"/>
+    <circle cx="339" cy="171" r="25" fill="#2f8fd5"/>
+    <circle cx="394" cy="173" r="25" fill="#ef4444"/>
+    <circle cx="174" cy="226" r="25" fill="#4aa7e5"/>
+    <circle cx="229" cy="224" r="25" fill="#3698dc"/>
+    <circle cx="284" cy="224" r="25" fill="#2f8fd5"/>
+    <circle cx="339" cy="225" r="25" fill="#2584ce"/>
+    <circle cx="191" cy="278" r="25" fill="#419fdf"/>
+    <circle cx="246" cy="276" r="25" fill="#318fd4"/>
+    <circle cx="301" cy="278" r="25" fill="#287fc8"/>
+    <circle cx="356" cy="276" r="25" fill="#2478bf"/>
+    <circle cx="205" cy="330" r="25" fill="#318fd4"/>
+    <circle cx="260" cy="328" r="25" fill="#287fc8"/>
+    <circle cx="315" cy="330" r="25" fill="#2478bf"/>
+  </g>
+</svg><div>A-nauts <span>OS</span></div></div>
+<nav aria-label="決済管理">
+<div class="category">TFG ｜ 決済</div>
+<button data-view="month" aria-current="page"><span data-icon="grid"></span>決済状況</button>
+<button data-view="contracts"><span data-icon="people"></span>契約一覧</button>
+<button data-view="alerts"><span data-icon="alert"></span>要対応<i id="alertCount" hidden></i></button>
+<button data-view="transfers"><span data-icon="move"></span>移行管理</button>
+<div class="category">会費</div>
+<button data-view="quote"><span data-icon="calendar"></span>会費試算</button>
+<button data-view="rates"><span data-icon="sliders"></span>料金表</button>
+</nav>
+<div class="foot"><button class="asideAction" id="downloadApp" hidden><span data-icon="download"></span>操作版を保存</button>
+<hr><small id="connection">TFG 専用</small><small>口座振替は月額パンダ</small></div>
+</aside>
+<div class="shell">
+<div class="top">
+<div class="row"><b>TFG</b><span class="sep">／</span><span class="scope">カード決済管理</span></div>
+<div class="row"><span id="environment" class="pill">読込中</span>
+<div id="source" class="segment" hidden><button id="demo" aria-pressed="true">サンプル</button><button id="empty" aria-pressed="false">空の台帳</button></div>
+<button id="refresh" aria-label="再読込" title="再読込" hidden><span data-icon="refresh"></span></button>
+</div></div>
+<main>
+<div class="title"><div><h1 id="heading">決済状況</h1><p id="description"></p></div>
+<div class="group actions"><div id="monthControls" class="row">
+<div class="monthBox"><button id="prev" aria-label="前月"><span data-icon="left"></span></button><button id="monthText" title="決済月を選択">対象月</button><button id="next" aria-label="翌月"><span data-icon="right"></span></button></div>
+<button id="today">基準月</button></div>
+<button class="primary" id="initialize" hidden>空の決済台帳を作成</button><button class="primary" id="launch" hidden></button><button id="launchSecond" hidden>移行前チェック</button>
+</div></div>
+<div id="message" class="errorBox" role="alert" hidden></div>
+<section id="listing" hidden>
+<div class="metrics" id="metrics"></div>
+<div class="panel">
+<div class="bar"><h2><span id="listTitle">決済明細</span><span id="filtered" aria-live="polite"></span></h2>
+<div class="group">
+<label class="search"><span data-icon="search"></span><input id="query" type="search" aria-label="登録メールで検索" placeholder="登録メールで検索" autocomplete="off"></label>
+<select id="product" aria-label="商品"><option value="">全商品</option><option>会費</option><option>ロッカー</option></select>
+<select id="status" aria-label="状態"></select>
+<button id="export"><span data-icon="download"></span>CSV</button>
+</div></div>
+<div class="tableWrap"><table id="grid"><thead></thead><tbody></tbody></table></div>
+<div class="empty" id="blank" hidden><h3></h3><p></p><button id="clearFilters">条件をクリア</button></div>
+<footer><span id="result"></span><div class="row"><button id="before" aria-label="前のページ"><span data-icon="left"></span></button><span id="page"></span><button id="after" aria-label="次のページ"><span data-icon="right"></span></button></div></footer>
+</div><p class="hint" id="note"></p>
+</section>
+<section id="quote" hidden>
+<form id="calc" class="panel block">
+<h2>キャンペーンレギュラー</h2>
+<label>契約日<input id="created" type="date" required></label>
+<label>初回利用日<input id="start" type="date" required></label>
+<label>入会特典<select id="benefit"><option value="PT60_FREE">無料パーソナル</option><option value="SECOND_MONTH_FREE">2か月目無料</option></select></label>
+<label>休会開始月（任意）<input type="month" id="pause"></label>
+<label>休会期間<select id="months"><option value="1">1か月</option><option value="2">2か月</option><option value="3">3か月</option><option value="4">4か月</option><option value="5">5か月</option><option value="6">6か月</option></select></label>
+<label>退会月（任意）<input type="month" id="last"></label>
+<button class="primary" type="submit">決済予定を試算</button>
+<button type="button" id="example">3か月休会の例を表示</button>
+</form>
+<div class="panel block" id="quoteResult" aria-live="polite"></div>
+</section>
+<section id="rates" class="panel" hidden></section>
+</main></div>
+<dialog id="detail" aria-label="契約詳細"><div class="bar"><h2>契約詳細</h2><button id="close" aria-label="閉じる"><span data-icon="close"></span></button></div><div class="block" id="detailBody"></div></dialog>
+<dialog id="monthPicker"><form method="dialog"><h3>決済月を選択</h3><input type="month" id="targetMonth" aria-label="決済月" required><div class="bar"><button value="back" formnovalidate>キャンセル</button><button value="select" class="primary">表示する</button></div></form></dialog>
+<!--OFFLINE_DATA-->
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const all=q=>Array.from(document.querySelectorAll(q));
+const escapeText=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const paths={
+ grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+ people:'M3 21v-3a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v3M9.5 10a4 4 0 1 1 0-8 4 4 0 0 1 0 8M17 3a3.8 3.8 0 0 1 0 7M18 14q4 1 4 6',
+ calendar:'M4 5h16a1 1 0 0 1 1 1v15H3V6a1 1 0 0 1 1-1M7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m3 0h1M7 17h2m3 0h2',
+ sliders:'M3 6h4m5 0h9M3 17h10m5 0h3M7 4h5v5H7zM13 14h5v5h-5z',
+ move:'M3 7h17l-4-4m5 14H4l4 4',alert:'M12 3 2 21h20L12 3ZM12 10v4m0 3h.01',
+ download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',left:'m15 6-6 6 6 6',right:'m9 6 6 6-6 6',
+ search:'M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15M16 16l5 5',close:'M6 6l12 12M6 18 18 6',
+ refresh:'M4 11a8 8 0 0 1 14-5l2 2M20 3v5h-5M20 13a8 8 0 0 1-14 5l-2-2M4 21v-5h5',
+ check:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M7.5 12l3 3 6-6',
+ card:'M3 5h18v14H3zM3 10h18M7 15h3',clock:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 6v6l4 2'
+};
+const icon=key=>'<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[key]+'"/></svg>';
+all('[data-icon]').forEach(node=>node.outerHTML=icon(node.dataset.icon));
+const offline=!!window.TFG_DEMO;
+const money=n=>Number.isFinite(n)?n.toLocaleString('ja-JP')+'円':'—';
+const jpMonth=m=>m?m.slice(0,4)+'年'+Number(m.slice(5,7))+'月':'—';
+const day=d=>d&&d.length===10?d.replaceAll('-','/'):'—';
+const offset=(month,n)=>{const [y,m]=month.split('-').map(Number);return new Date(Date.UTC(y,m-1+n,1)).toISOString().slice(0,7)};
+const sum=list=>list.reduce((v,r)=>v+(r.amount||0),0);
+const views={
+ month:['決済状況','決済明細','契約上の決済日で集計。決済済みは返金・手数料の控除前です。'],
+ contracts:['契約一覧','契約一覧','メールと商品ごとに表示。選択すると決済履歴と今後の予定を確認できます。'],
+ alerts:['要対応','確認が必要な契約','再決済や本人認証、期限切れ、台帳の不一致などを表示します。'],
+ transfers:['移行管理','月額パンダからの移行','カード再登録と旧請求停止の確認後に切替を承認します。'],
+ quote:['会費試算','','条件を変更して決済予定を確認できます。契約登録や請求は行いません。'],
+ rates:['料金表','','金額は税込。新規契約への適用日と全会員への適用開始月を確認できます。']
+};
+let model,view='month',month='',page=0,rows=[],matched=[],columns=[],demo=true,version=0,loadVersion=0;
+const limit=12;
+const colors={paid:'ok',active:'ok',due:'pending',pending:'',processing:'pending',alert:'warning',stopped:'',none:''};
+function badge(group,status){
+ return '<span class="pill '+(colors[group]||'')+'">'+escapeText(status)+'</span>';
+}
+function recordRows(){
+ const result=[];
+ for(const r of model.records){
+  if(view!=='month'){
+   if(view==='alerts'&&r.group!=='alert'||view==='transfers'&&!r.transfer)continue;
+   result.push({r,group:r.group,status:r.status,date:r.due,amount:r.amount,label:r.plan,month:''});continue;
+  }
+  for (const item of r.receipts)if(item.date.startsWith(month))
+   result.push({...item,r,group:'paid',status:'決済済み'});
+  for(const item of r.covered)if(item.date.startsWith(month))result.push({...item,r,group:'none',status:'決済なし'});
+  if(r.group==='active'){
+   for(const item of r.upcoming)if(item.date.startsWith(month))
+    result.push({...item,r,group:item.amount?'due':'none',status:item.amount?'決済予定':'決済なし'});
+  }else if(r.group!=='stopped'&&r.due.startsWith(month)&&!r.receipts.some(p=>p.date===r.due)){
+   result.push({r,group:r.group,status:r.status,date:r.due,amount:r.amount,label:r.plan,month:''});
+  }
+ }
+ const priority={alert:0,processing:1,pending:2,due:3,active:4,paid:5,stopped:6,none:7};
+ return result.sort((a,b)=>(view==='month'?a.date.localeCompare(b.date):0)||
+  priority[a.group]-priority[b.group]||a.r.email.localeCompare(b.r.email));
+}
+function optionsFor(list){
+ const values=new Set(list.map(x=>x.status));
+ el('status').replaceChildren(new Option('すべての状態',''));
+ for(const k of values)el('status').add(new Option(k,k));
+}
+function metrics(){
+ const filter=(...keys)=>rows.filter(x=>keys.includes(x.group));
+ const count=entries=>new Set(entries.map(x=>x.r.email).filter(Boolean)).size;
+ const tile=(label,value,unit,desc,key,glyph,color='')=>
+  '<button class="tile" data-filter="'+key+'" aria-pressed="false"><span class="row '+color+'">'+icon(glyph)+label+
+  '</span><strong class="'+color+'">'+value.toLocaleString('ja-JP')+'<em>'+unit+'</em></strong><small>'+desc+'</small></button>';
+ let html='';
+ if(view==='month'){
+  const paid=filter('paid'),due=filter('due'),issues=filter('alert'),other=filter('pending','processing');
+  html=tile('決済済み',sum(paid),'円',paid.length+' 件 ・ '+count(paid)+' 名','paid','check','successText')+
+   tile('決済予定',sum(due),'円',due.length+' 件 ・ '+count(due)+' 名','due','calendar','dueText')+
+   tile('登録待ち・処理中',other.length,'件','確定前の契約','open','clock')+
+   tile('要対応',issues.length,'件','対象月の確認事項','alert','alert','warnText');
+ }else if(view==='alerts'){
+  html=tile('要対応合計',rows.length,'件',count(rows)+' 名','all','alert','warnText')+
+   tile('再決済',rows.filter(x=>x.r.retry).length,'件','予定日を確認','retry','clock')+
+   tile('本人認証',rows.filter(x=>x.r.note.includes('本人認証')).length,'件','カードの認証が必要','auth','card')+
+   tile('その他の確認',rows.filter(x=>!x.r.retry&&!x.r.note.includes('本人認証')).length,'件','登録・台帳の確認','other','sliders');
+ }else{
+  const pending=filter('pending'),live=filter('active','processing');
+  html=tile(view==='contracts'?'契約総数':'移行対象',rows.length,'件',count(rows)+' 名 ・ 停止分を含む','all','people')+
+   tile(view==='contracts'?'継続・処理中':'切替済み',live.length,'件',count(live)+' 名','running','check','successText')+
+   tile(view==='transfers'?'登録・承認待ち':'手続き中',pending.length,'件',count(pending)+' 名','pending','clock','dueText')+
+   tile('要対応',filter('alert').length,'件','状態を確認','alert','alert','warnText');
+ }
+ el('metrics').innerHTML=html;
+ all('.tile').forEach(b=>b.onclick=()=>{
+  const active=b.getAttribute('aria-pressed')==='true';
+  resetFilter();
+  if(!active&&b.dataset.filter!=='all')b.setAttribute('aria-pressed','true');
+  applyFilters();
+ });
+}
+function resetFilter(){
+ el('product').value='';el('status').value='';el('query').value='';
+ all('.tile').forEach(b=>b.setAttribute('aria-pressed','false'));
+}
+function applyFilters(){
+ const key=document.querySelector('.tile[aria-pressed=true]')?.dataset.filter;
+ const q=el('query').value.trim().toLowerCase(),prod=el('product').value,status=el('status').value;
+ matched=rows.filter(x=>{
+  if(!x.r.email.includes(q)||prod&&x.r.product!==prod||status&&x.status!==status)return false;
+  if(key==='open')return ['processing','pending'].includes(x.group);
+  if(key==='running')return ['active','processing'].includes(x.group);
+  if(key==='auth')return x.r.note.includes('本人認証');
+  if(key==='retry')return !!x.r.retry;
+  if(key==='other')return !x.r.retry&&!x.r.note.includes('本人認証');
+  return !key||x.group===key;
+ });
+ page=0;drawTable();
+}
+function drawTable(){
+ const start=page*limit,last=Math.max(1,Math.ceil(matched.length/limit)),part=matched.slice(start,start+limit);
+ const e=escapeText;
+ el('grid').querySelector('tbody').innerHTML=part.map(x=>{
+  const {r}=x,amount=r.group==='pending'&&x.group!=='paid'?'参考額':x.group==='alert'?'確認中':'';
+  const sub=x.group==='paid'||x.group==='due'||x.group==='none'?x.label:r.plan;
+  return '<tr data-line="'+r.line+'"><td class="date">'+day(x.date)+
+   (r.retry&&x.group==='alert'?'<small>再決済 '+day(r.retry)+'</small>':x.month?'<small>'+jpMonth(x.month)+'分</small>':'')+'</td>'+
+   '<td class="address">'+e(r.email||'メール確認が必要')+'<small>'+e(sub)+'</small></td>'+
+   '<td class="product">'+e(view==='alerts'?r.note:r.product)+'</td><td class="money">'+money(x.amount)+
+   (amount?'<small>'+amount+'</small>':'')+'</td><td class="status">'+badge(x.group,x.status)+'</td>'+
+   '<td class="open"><button aria-label="'+e(r.email)+' の契約詳細">'+icon('right')+'</button></td></tr>';
+ }).join('');
+ el('filtered').textContent=matched.length+' 件';
+ el('page').textContent=(page+1)+' / '+last;
+ el('result').textContent=matched.length?matched.length+' 件中 '+(start+1)+'〜'+(start+part.length)+' 件を表示':'0 件';
+ el('before').disabled=!page;el('after').disabled=page>=last-1;el('export').disabled=!matched.length;
+ el('grid').hidden=!matched.length;el('blank').hidden=!!matched.length;
+ el('blank').querySelector('h3').textContent=rows.length?'条件に一致する明細がありません':
+  !model.records.length?'台帳に契約はありません':view==='alerts'?'要対応の契約はありません':view==='transfers'?'移行中の契約はありません':'この月の明細はありません';
+ el('blank').querySelector('p').textContent=rows.length?'検索条件を変えてください。':
+  !model.records.length?(offline?'上の「サンプル」で架空の契約を表示できます。':model.initialized?'契約登録後に明細が表示されます。':'専用の決済台帳はまだ初期化されていません。'):
+  view==='month'?'決済月を変えるとほかの月の明細を確認できます。':'';
+ el('clearFilters').hidden=!rows.length;
+}
+function table(headers,data){
+ return '<div class="tableWrap compact"><table><thead><tr>'+headers.map(h=>'<th>'+escapeText(h)+'</th>').join('')+
+  '</tr></thead><tbody>'+data.map(r=>'<tr>'+r.map((v,i)=>'<td class="'+(i===r.length-1?'money':'')+'">'+escapeText(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+}
+function facts(pairs){
+ return '<div class="fact">'+pairs.map(([key,value])=>'<div><small>'+escapeText(key)+'</small><b>'+escapeText(value)+'</b></div>').join('')+'</div>';
+}
+function details(line){
+ const r=model.records.find(c=>c.line===line);
+ if(!r)return;
+ const history=items=>table(['決済日','利用月','内訳','金額'],items.map(x=>[day(x.date),x.month||'—',x.label,money(x.amount)]));
+ const pairs=[['商品',r.product],['契約日',day(r.created)],['次回の基準日',day(r.due)],['契約上の予定額',money(r.amount)]];
+ if(r.loyalty)pairs.push(['長期料金の開始月',jpMonth(r.loyalty)]);
+ if(r.lastMonth)pairs.push(['退会予定月',jpMonth(r.lastMonth)]);
+ const progress=r.progress?'<h3>移行の進捗</h3>'+facts([['案内送信',day(r.progress.sent)],['カード登録',day(r.progress.registered)],
+  ['旧請求の停止確認',day(r.progress.stopped)],['切替承認',day(r.progress.approved)]]):'';
+ const related=model.records.filter(c=>r.email&&c.email===r.email&&c.line!==r.line);
+ el('detailBody').innerHTML=badge(r.group,r.status)+'<h2>'+escapeText(r.email||'登録メールを確認')+'</h2><p class="hint">'+
+  escapeText(r.plan)+(r.transfer?'　／　月額パンダから移行':'')+'　／　台帳 '+r.line+' 行目</p>'+
+  (r.note?'<p class="notice">'+escapeText(r.note)+'</p>':'')+facts(pairs)+progress+
+  (related.length?'<h3>同じメールの契約</h3><div class="group">'+related.map(c=>'<button data-other="'+c.line+'">'+c.product+'　'+c.status+icon('right')+'</button>').join('')+'</div>':'')+
+  '<h3>今後の決済予定</h3>'+(r.upcoming.length?history(r.upcoming):'<p class="hint">確定した予定はありません。</p>')+
+  '<h3>決済履歴</h3>'+(r.receipts.length?history(r.receipts):'<p class="hint">決済済みの明細はありません。</p>');
+ all('[data-other]').forEach(b=>b.onclick=()=>details(+b.dataset.other));
+ if(!el('detail').open)el('detail').showModal();
+ el('detail').scrollTop=0;el('close').focus();
+}
+function quoteResult(data){
+ const total=data.rows.reduce((n,r)=>n+r[3],0);
+ const pairs=[['初回決済額',money(data.rows[0][3])],['長期料金の開始月',jpMonth(data.loyalty)],['表示分の合計',money(total)],
+  ['退会精算の見込み',data.estimate?money(data.estimate.total):'—']];
+ el('quoteResult').innerHTML=facts(pairs)+
+  table(['決済日','利用月','内訳','金額'],data.rows.map(r=>[day(r[0]),r[1],r[2],money(r[3])]))+
+  '<p class="hint" style="margin-top:12px">最大18回分。合計には退会精算を含みません。精算額は支払状況などにより変わります。</p>';
+}
+function calculate(){
+ const id=++version;
+ const args={action:'simulate',created:el('created').value,start:el('start').value,benefit:el('benefit').value,
+  pauses:el('pause').value?[{from:el('pause').value,months:Number(el('months').value)}]:[],lastMonth:el('last').value};
+ el('quoteResult').textContent='計算中…';
+ const ok=data=>{if(id===version)quoteResult(data)};
+ const fail=e=>{if(id===version)el('quoteResult').textContent=e.message||'入力内容を確認してください'};
+ try{
+  if(offline)ok(window.demoQuote(args));
+  else google.script.run.withSuccessHandler(ok).withFailureHandler(fail).tfgSchedulePreview(args);
+ }catch(e){fail(e)}
+}
+function example(){
+ el('created').value='2026-12-28';el('start').value='2026-12-29';el('benefit').value='PT60_FREE';
+ el('pause').value='2027-03';el('months').value='3';el('last').value='2028-01';calculate();
+}
+function drawRates(){
+ const current=model.rates.filter(v=>v.date<=model.today).at(-1);
+ el('rates').innerHTML='<div class="block"><h2>キャンペーンレギュラー</h2>'+
+  facts(['初年度の月会費','長期継続割引','通常月会費','休会費（月額）'].map((k,i)=>[k,money(current.values[i])]))+'</div>'+
+  table(['適用開始','対象','初年度','長期','通常','休会'],model.rates.map(v=>[v.date==='0001-01-01'?'初期設定':day(v.date),v.scope,...v.values.map(money)]))+
+  '<p class="ratesIntro">上段は基準日に新たに契約する場合の料金です。原則として契約時の料金を維持します。全会員への改定は対象の既存契約にも適用され、必要な同意を別途確認します。</p>';
+}
+function render(){
+ if(!model)return;
+ const listing=!['rates','quote'].includes(view);
+ const origin=model.today.slice(0,7);
+ all('nav button').forEach(b=>{if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+ el('heading').textContent=views[view][0];
+ el('description').textContent=(offline&&demo?'架空データ　':'')+day(model.today)+' 基準　'+views[view][2];
+ el('monthControls').hidden=view!=='month';el('monthText').textContent=jpMonth(month);
+ el('prev').disabled=month<='1900-01';el('next').disabled=month>=offset(origin,12);
+ el('today').disabled=month===origin;el('targetMonth').min='1900-01';el('targetMonth').max=offset(origin,12);
+ el('listing').hidden=!listing;el('quote').hidden=view!=='quote';el('rates').hidden=view!=='rates';
+ const actions={contracts:'会費・休退会予定',transfers:'カード再登録・切替',rates:'料金改定',quote:'会費・休退会予定'};
+ el('initialize').hidden=offline||model.initialized||view!=='month';
+ el('launch').hidden=offline||!model.initialized||!actions[view];el('launch').textContent=actions[view]||'';
+ el('launchSecond').hidden=offline||!model.initialized||view!=='transfers';
+ const count=model.records.filter(r=>r.group==='alert').length;
+ el('alertCount').hidden=!count;el('alertCount').textContent=count;
+ if(view==='rates'){drawRates();return}
+ if(view==='quote'){if(!el('created').value)example();else calculate();return}
+ rows=recordRows();
+ columns=[view==='month'?'決済日':'次回基準日','登録メール',view==='alerts'?'確認事項':'商品',view==='month'?'金額':'予定額','状態'];
+ el('listTitle').textContent=views[view][1];
+ el('grid').querySelector('thead').innerHTML='<tr>'+columns.map((v,i)=>'<th class="'+(i===3?'money':'')+'">'+v+'</th>').join('')+'<th class="open"></th></tr>';
+ el('note').textContent=view==='month'?'予定額は現在の契約条件に基づく見込みです。承認待ち・処理中・再決済は含みません。休会費の一括分は最初の決済月だけに計上します。':
+  view==='transfers'?'移行台帳への登録後の進捗です。口座振替は月額パンダします。':'台帳を基に表示しています。行を選択すると契約の詳細が開きます。';
+ metrics();optionsFor(rows);resetFilter();applyFilters();
+}
+function load(){
+ const id=++loadVersion;
+ el('message').hidden=true;el('refresh').disabled=true;
+ const ok=data=>{
+  if(id!==loadVersion)return;
+  model=data;month=data.today.slice(0,7);el('refresh').disabled=false;
+  el('environment').textContent=offline?'Stripe 未接続':({test:'テスト設定',live:'本番設定',unset:'決済環境未設定'})[model.environment];
+  el('environment').className='pill '+(model.environment==='live'?'danger':'');
+  el('connection').textContent=offline?'操作版 ｜ 送信・課金なし':'TFG 専用 ｜ 非公開台帳';
+  render();
+ };
+ if(offline){
+  el('source').hidden=false;el('demo').setAttribute('aria-pressed',String(demo));el('empty').setAttribute('aria-pressed',String(!demo));
+  el('downloadApp').hidden=location.protocol==='file:';
+  ok({...window.TFG_DEMO,records:demo?window.TFG_DEMO.records:[]});
+ }else{
+  el('refresh').hidden=false;
+  google.script.run.withSuccessHandler(ok).withFailureHandler(()=>{
+   if(id!==loadVersion)return;
+   el('refresh').disabled=false;el('message').hidden=false;el('environment').textContent='読込エラー';
+   el('message').textContent='台帳を読み込めません。管理権限と台帳の見出し・数式を確認し、再読込してください。';
+   model=null;
+   for(const k of ['listing','quote','rates','launch','launchSecond','initialize'])el(k).hidden=true;
+  }).tfgConsoleRead();
+ }
+}
+function exportRows(){
+ const csvCell=value=>{
+  const text=String(value??'');return '"'+(/^\s*[=+\-@]/.test(text)?"'":'')+text.replaceAll('"','""')+'"';
+ };
+ const data=[['決済日または次回基準日','登録メール','商品','内容','利用月','金額（円）','状態','再決済予定日'],
+  ...matched.map(x=>[x.date,x.r.email,x.r.product,x.label,x.month,x.amount,x.status,x.group==='alert'?x.r.retry:''])];
+ const csv='\uFEFF'+data.map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+ a.download=(offline?'TFG_sample_':'TFG_')+view+'_'+(view==='month'?month:model.today)+'.csv';a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+all('nav button').forEach(b=>b.onclick=()=>{view=b.dataset.view;render();window.scrollTo(0,0)});
+el('query').oninput=el('product').onchange=applyFilters;
+el('status').onchange=()=>{all('.tile').forEach(b=>b.setAttribute('aria-pressed','false'));applyFilters()};
+el('clearFilters').onclick=()=>{resetFilter();applyFilters()};
+el('export').onclick=exportRows;
+el('grid').onclick=e=>{const tr=e.target.closest('tr[data-line]');if(tr)details(+tr.dataset.line)};
+el('close').onclick=()=>el('detail').close();
+el('detail').onclick=e=>{if(e.target===el('detail')&&e.clientX<el('detail').getBoundingClientRect().left)el('detail').close()};
+el('before').onclick=()=>{page--;drawTable()};el('after').onclick=()=>{page++;drawTable()};
+function changeMonth(value){
+ const q=el('query').value,product=el('product').value;
+ month=value;render();
+ el('query').value=q;el('product').value=product;applyFilters();
+}
+el('prev').onclick=()=>changeMonth(offset(month,-1));el('next').onclick=()=>changeMonth(offset(month,1));
+el('today').onclick=()=>changeMonth(model.today.slice(0,7));
+el('monthText').onclick=()=>{el('targetMonth').value=month;el('monthPicker').returnValue='';el('monthPicker').showModal()};
+el('monthPicker').onclose=()=>{if(el('monthPicker').returnValue==='select'&&el('targetMonth').checkValidity()){changeMonth(el('targetMonth').value)}};
+el('calc').onsubmit=e=>{e.preventDefault();calculate()};
+el('calc').oninput=()=>{version++;el('quoteResult').textContent='条件を変更しました。「決済予定を試算」を押してください。'};
+el('example').onclick=example;
+el('demo').onclick=()=>{demo=true;load()};el('empty').onclick=()=>{demo=false;load()};el('refresh').onclick=load;
+el('downloadApp').onclick=()=>{if(offline){const a=document.createElement('a');a.href='/TFG-console.html';a.download='TFG-console.html';a.click()}};
+el('initialize').onclick=()=>{
+ if(offline||!model||model.initialized)return;
+ el('initialize').disabled=true;
+ google.script.run.withSuccessHandler(()=>{el('initialize').disabled=false;load()}).withFailureHandler(()=>{
+  el('initialize').disabled=false;el('message').hidden=false;el('message').textContent='台帳の作成状況と権限を確認してください。';
+ }).tfgConsoleCreateLedger();
+};
+function launch(second){
+ if(offline||!model)return;
+ const runner=google.script.run.withFailureHandler(()=>{el('message').hidden=false;el('message').textContent='画面を開けません。管理権限を確認してください。'});
+ if(view==='transfers'){if(second)runner.showTfgMigration();else runner.showTfgTransfers()}
+ else if(view==='rates')runner.showTfgRates();
+ else if(['contracts','quote'].includes(view))runner.showTfgSchedule();
+}
+el('launch').onclick=()=>launch(false);el('launchSecond').onclick=()=>launch(true);
+load();
+</script></body></html>

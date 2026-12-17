@@ -324,6 +324,10 @@ function stripeConflict_(rows,i,email,product,index) {
   return agreements.some(a=>a.i!==i && (a.product===product || !['MEMBERSHIP','LOCKER'].includes(a.product)));
 }
 
+function stripeContractHeaders_() {
+  return ['member','email','JPY','first_date','command','status','state','error','product'];
+}
+
 function runAnautsRecurring_() {
   const p = PropertiesService.getScriptProperties();
   const book = SpreadsheetApp.openById(p.getProperty('ANAUTS_PAYMENT_BOOK'));
@@ -332,7 +336,7 @@ function runAnautsRecurring_() {
   try {
     const sheet = book.getSheetByName('StripeContracts');
     if (!sheet) {
-      book.insertSheet('StripeContracts').appendRow(['member','email','JPY','first_date','command','status','state','error','product']);
+      book.insertSheet('StripeContracts').appendRow(stripeContractHeaders_());
       return;
     }
     const rows = sheet.getDataRange().getValues();

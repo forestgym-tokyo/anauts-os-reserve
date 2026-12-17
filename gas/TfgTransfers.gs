@@ -11,7 +11,7 @@ function tfgTransferLedger_(book) {
   const sheet=book.getSheetByName('StripeContracts');
   if (!sheet) throw Error('StripeContracts を初期化してください');
   const range=sheet.getDataRange(),rows=range.getValues();
-  const headers=['member','email','JPY','first_date','command','status','state','error','product'];
+  const headers=stripeContractHeaders_();
   if (headers.some((h,i)=>rows[0][i]!==h) || range.getFormulas().some(r=>r.slice(0,9).some(Boolean)))
     throw Error('StripeContracts の見出しと数式を確認してください');
   return {sheet,rows,index:stripeAgreementIndex_(rows)};

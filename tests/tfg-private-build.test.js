@@ -10,7 +10,8 @@ test('private source build is isolated from the public web app and never overwri
   try{
     build();
     const names=fs.readdirSync(source);
-    assert.equal(names.length,12);
+    assert.equal(names.length,14);
+    assert.ok(names.includes('TfgConsole.gs') && names.includes('TfgConsole.html'));
     assert.ok(names.includes('TfgTransfers.gs') && names.includes('TfgMigration.html'));
     assert.ok(!names.some(n=>/Main|Auth|\.clasp/.test(n)));
     const manifest=JSON.parse(fs.readFileSync(path.join(source,'appsscript.json'),'utf8'));
