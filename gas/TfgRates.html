@@ -54,7 +54,7 @@ function show(data){
 function update(){
  const all=$('#scope').value==='all';
  $('#guide').textContent=all?'利用月の1日を指定。前月20日から再同意の案内、27日に決済。':'契約日を基準に適用します。';
- $('#impact').textContent=all?'再同意がない契約は保留。手入力・旧台帳は対象外、長期移行・休会は別途確認。':'既存契約の変更は0件です。';
+ $('#impact').textContent=all?'再同意がない契約は保留。長期・休会は予定を反映。手入力契約は対象外。':'既存契約の変更は0件です。';
  const values=Array.from(document.querySelectorAll('tbody input'),el=>el.valueAsNumber);
  document.querySelectorAll('.delta').forEach((el,i)=>{
  const d=values[i]-state.list.at(-1).values[i];el.textContent=Number.isFinite(d)?(d>0?'+':'')+yen(d):'—'});
@@ -79,7 +79,7 @@ $('form').onsubmit=e=>{
  $('#members').textContent='';
  if(all){
  pending.token=result.token;
- $('pre').textContent+='\n\n決済日 '+result.debit+'　対象 '+result.members.length+'件（要確認 '+result.review+'件）\n判定対象外 '+result.excluded+'件　月額差 '+yen(result.delta)+' ／ 年換算 '+yen(result.delta*12)+'\n要確認を除き全員が同意した場合の概算';
+ $('pre').textContent+='\n\n決済日 '+result.debit+'　対象 '+result.members.length+'件（要確認 '+result.review+'件）\n判定対象外 '+result.excluded+'件　当該決済日の差額 '+yen(result.delta)+'\n要確認を除き全員が同意した場合の概算';
  $('#members').textContent=result.members.map(m=>m[0]+'　'+m[3]+'　'+yen(m[1])+' → '+yen(m[2])).join('\n');
  }
  $('dialog').showModal();

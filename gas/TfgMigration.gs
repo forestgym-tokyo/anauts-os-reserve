@@ -61,15 +61,157 @@ function tfgMigrationCompare_(members,payments,master,contracts) {
   return {result,unmatched:payments.filter(r=>!users.has(stripeTfgNumber_(r[0]))).length};
 }
 
+function tfgMigrationMaster_(data) {
+  const optional=['支払方法','name','note'].filter(name=>data[0].some(h=>h.trim()===name));
+  return tfgMigrationRows_(data,['memberNo','email','status',...optional]).map(row=>{
+    const read=name=>optional.includes(name)?row[3+optional.indexOf(name)]:'';
+    const method=read('支払方法');
+    return [...row.slice(0,3),stripeBankDebit_(method,read('note'))?'口座振替':method,read('name')];
+  });
+}
+
 function tfgMigrationPreview(input) {
   const {p}=tfgRateContext_();
   const parse=(raw,names)=>tfgMigrationRows_(Utilities.parseCsv(raw.replace(/^\uFEFF/,'')),names);
   const master=SpreadsheetApp.openById(p.getProperty('TFG_MEMBER_MASTER_ID')).getSheetByName('master');
   const contracts=SpreadsheetApp.getActiveSpreadsheet().getSheetByName('StripeContracts');
   const data=master.getDataRange().getDisplayValues();
-  const cols=['memberNo','email','status'];
-  if(data[0].some(v=>v.trim()==='支払方法')) cols.push('支払方法');
   return tfgMigrationCompare_(parse(input.members,input.memberCols),parse(input.history,input.historyCols),
-    tfgMigrationRows_(data,cols),
+    tfgMigrationMaster_(data),
     tfgMigrationRows_(contracts.getDataRange().getDisplayValues(),['member','status']));
+}
+
+// Native 月額パンダ exports. Join the two files only by exact 契約番号.
+// The provider's 会員番号 is *not* a TFG memberNo.
+function tfgPandaProduct_(raw) {
+  const match=String(raw).normalize('NFKC').trim().match(/^(.+?)\s+-\s+(クレジット決済|口座振替)(\(単発決済\))?$/);
+  if (!match) return {kind:'不明'};
+  const item=match[1].replace(/\s/g,'');
+  const method=match[2]==='口座振替'?'bank':'card';
+  const pause=item.match(/^【休会】([1-6])[かヶケカ]月$/);
+  const kind=match[3]?'単発':item==='プライベートロッカー'?'ロッカー':
+    item.includes('休会')?'継続休会':/パーソナル|初月|精算/.test(item)?'不明':/レギュラー|平日|NIGHT365|高校生会員|キャンペーン|秋の特典祭り/.test(item)?'会費':'不明';
+  return {item,kind,method,pauseMonths:pause?+pause[1]:0};
+}
+
+function tfgPandaCompare_(contracts,charges,master,ledger,asOf) {
+  if (!tfgValidDate_(asOf) || !contracts.length || !charges.length) throw Error('基準日とCSVを確認してください');
+  const norm=v=>String(v||'').normalize('NFKC').replace(/\s/g,'');
+  const mail=v=>String(v||'').trim().toLowerCase();
+  const validId=v=>/^[0-9]+$/.test(v);
+  function group(map,key,value) {
+    if (!map.has(key)) map.set(key,[]);
+    map.get(key).push(value);
+  }
+  const counts={contracts:contracts.length,charges:charges.length,paid:0,failed:0,refunded:0,
+    matched:0,orphanContracts:0,unmatched:0,single:0,bank:0,overdue:0,upcoming:0,
+    membership:0,locker:0,pause:0,noHistory:0,upcomingPaid:0,pauseConflict:0};
+  const history=new Map(),ids=new Set(),bills=new Set();
+  for (const event of charges) {
+    const [bill,providerId,,contract,,method,amount,scheduled,executed,status,refund]=event;
+    if (!validId(bill) || !validId(contract) || !validId(providerId) || bills.has(bill))
+      throw Error('請求番号の重複、または番号の不備があります');
+    bills.add(bill);
+    if (!tfgValidDate_(scheduled) || !tfgValidDate_(executed) || executed>asOf ||
+        !/^[1-9]\d*$/.test(amount) || !Number.isSafeInteger(+amount) ||
+        !['クレジットカード','口座振替','手動'].includes(method) ||
+        !['成功','失敗'].includes(status) ||
+        (refund && (status!=='成功'||!tfgValidDate_(refund)||refund>asOf)))
+      throw Error('決済履歴の日付・金額・決済結果・基準日を確認してください');
+    if (refund) counts.refunded++;
+    else if (status==='成功') counts.paid++;
+    else counts.failed++;
+    group(history,contract,event);
+  }
+  const byMail=new Map(),byId=new Map(),existing=new Map();
+  for (const row of master) {
+    if (mail(row[1])) group(byMail,mail(row[1]),row);
+    group(byId,stripeTfgNumber_(row[0]),row);
+  }
+  for (const [number,status,product] of ledger) {
+    if (status!=='stopped') group(existing,stripeTfgNumber_(number),product||'MEMBERSHIP');
+  }
+  const upcoming=new Map(),leaves=new Map();
+  const source=contracts.map(([id,product,name,start,end,next,email])=>{
+    if (!validId(id) || ids.has(id)) throw Error('契約番号の重複または不備があります');
+    ids.add(id);
+    const data=tfgPandaProduct_(product);
+    const identity=mail(email)+'\n'+norm(name);
+    const active=tfgValidDate_(next) && next>=asOf;
+    if (active && data.kind==='単発' && data.item.includes('休会')) group(leaves,identity,{...data,next});
+    if (active && data.kind!=='単発') group(upcoming,identity,data.kind);
+    return {id,identity,name,start,end,next,email,active,...data};
+  });
+  for (const [id,events] of history) {
+    if (!ids.has(id)) {counts.unmatched+=events.length;counts.orphanContracts++;}
+  }
+  const result=source.map(c=>{
+    const events=history.get(c.id)||[];
+    if (events.length) counts.matched++;
+    const issues=[];
+    const paid=events.filter(r=>r[9]==='成功'&&!r[10]);
+    const latest=paid.reduce((last,r)=>!last || r[8]>last[8] ||
+      (r[8]===last[8] && (r[7]>last[7] || (r[7]===last[7] && Number(r[0])>Number(last[0]))))?r:last,null);
+    const row=(status,number='')=>[c.id,status,issues.join('・'),c.kind,c.next,number,
+      latest?latest[8]:'',latest?latest[6]:''];
+    if (events.some(r=>norm(r[2])!==norm(c.name) || norm(r[4])!==c.item || r[1]!==events[0][1]))
+      issues.push('履歴の氏名・商品・会員番号不一致');
+    if (c.kind==='単発') {counts.single++;return row('単発・対象外');}
+    if (c.method==='bank') {counts.bank++;return row('口座振替を維持');}
+    if (c.kind==='不明') {issues.push('商品確認');return row('要確認');}
+    if (!c.active) {counts.overdue++;issues.push('次回日が過去または不明');return row('要確認');}
+    counts.upcoming++;
+    if (c.kind==='会費') counts.membership++;
+    if (c.kind==='ロッカー') counts.locker++;
+    if (c.kind==='継続休会') {counts.pause++;issues.push('継続休会・個別確認');}
+    if (!events.length) {counts.noHistory++;issues.push('同契約の履歴なし');}
+    else if (!latest) issues.push('成功実績なし');
+    else counts.upcomingPaid++;
+    if (!tfgValidDate_(c.start) || c.start>c.next || c.end || !c.next.endsWith('-27')) issues.push('契約期間・次回日確認');
+    if (events.some(r=>r[9]==='失敗'||r[10])) issues.push('失敗・返金履歴あり');
+    if (paid.some(r=>r[7]>=c.next)) issues.push('次回以降に成功実績あり');
+    if (latest && latest[5]!=='クレジットカード') issues.push('直近決済手段確認');
+    if (upcoming.get(c.identity).filter(kind=>kind===c.kind).length>1) issues.push('同種の継続契約重複');
+    if (c.kind==='会費' && leaves.has(c.identity)) {
+      const pauses=leaves.get(c.identity);
+      const pause=pauses[0];
+      if (pauses.length!==1 || !pause.pauseMonths || !pause.next.endsWith('-27')) issues.push('休会期間確認');
+      else {
+        const expected=tfgMonth_(pause.next.slice(0,7),pause.pauseMonths)+'-27';
+        if (c.next!==expected) {counts.pauseConflict++;issues.push('復会分の決済日不一致（想定 '+expected+'）');}
+        else issues.push('休会一括分の支払状況確認');
+      }
+    }
+    const records=byMail.get(mail(c.email))||[];
+    let number='';
+    if (!/^\S+@\S+$/.test(c.email) || records.length!==1) issues.push('マスターのメール未一致・重複');
+    else {
+      const [raw,,status,method,name]=records[0];
+      const id=stripeTfgNumber_(raw);
+      if (!id || byId.get(id).length!==1 || !norm(name) || norm(name)!==norm(c.name))
+        issues.push('TFG会員番号・氏名確認');
+      else number=id;
+      if (status!=='ACT') issues.push('在籍状態確認');
+      if (/口座振替|口振/.test(method)) issues.push('マスター口座振替');
+      const product=c.kind==='ロッカー'?'LOCKER':'MEMBERSHIP';
+      if (existing.get(id)?.some(v=>v===product || !['LOCKER','MEMBERSHIP'].includes(v))) issues.push('Stripe台帳に登録あり');
+    }
+    return row(issues.length?'要確認':'カード移行候補',number);
+  });
+  return {result,counts,unmatched:counts.unmatched};
+}
+
+function tfgPandaPreview(input) {
+  const {p,today}=tfgRateContext_();
+  if (input.asOf>today) throw Error('基準日が未来です');
+  const data=SpreadsheetApp.openById(p.getProperty('TFG_MEMBER_MASTER_ID')).getSheetByName('master')
+    .getDataRange().getDisplayValues();
+  const master=tfgMigrationMaster_(data);
+  const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName('StripeContracts');
+  const ledger=sheet.getDataRange().getDisplayValues();
+  const cols=['member','status'];
+  if (ledger[0].includes('product')) cols.push('product');
+  const contracts=tfgMigrationRows_(input.contracts,['契約番号','商品','名前','開始日','終了日','次回決済日','メールアドレス']);
+  const charges=tfgMigrationRows_(input.charges,['請求番号','会員番号','会員','契約番号','商品','支払い方法','金額','決済予定日','決済実行日','結果','返金日']);
+  return tfgPandaCompare_(contracts,charges,master,tfgMigrationRows_(ledger,cols),input.asOf);
 }

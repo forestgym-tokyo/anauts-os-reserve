@@ -59,7 +59,7 @@ function tfgRateSave(input) {
 }
 
 function tfgRateMenu_() {
-  SpreadsheetApp.getUi().createMenu('TFG 決済').addItem('料金改定','showTfgRates').addItem('移行前チェック','showTfgMigration').addToUi();
+  SpreadsheetApp.getUi().createMenu('TFG 決済').addItem('会費・休退会予定','showTfgSchedule').addItem('料金改定','showTfgRates').addItem('移行前チェック','showTfgMigration').addToUi();
 }
 
 function showTfgRates() {
@@ -79,6 +79,16 @@ function tfgRevision_(list,s) {
     tfgFirstDebit_(r.date)<=s.due).slice(-1)[0] || null;
 }
 
+function tfgRateChanged_(s,rate) {
+  return rate && (s.schedule ? [0,1,3].some(i=>rate.values[i]!==s.schedule.rates[i]) : rate.values[0]!==s.amount);
+}
+
+function tfgRevisionDue_(s,list,today) {
+  const rate=tfgRevision_(list,s);
+  return tfgRateChanged_(s,rate) && tfgNoticeDate_(rate.date)<=today &&
+    Date.parse(s.due)-7*86400000<=Date.parse(today);
+}
+
 function tfgImpact_(rows,revision,list) {
   const members=[];
   let delta=0, excluded=0, review=0;
@@ -89,6 +99,24 @@ function tfgImpact_(rows,revision,list) {
     if (!s || !s.plan || !s.contractDate) {excluded++;continue;}
     if (!tfgRevision_([revision],{...s,due:debit})) continue;
     const old=tfgRevision_(list,{...s,due:debit});
+    if (s.schedule) {
+      const month=revision.date.slice(0,7);
+      if (s.schedule.lastMonth && month>s.schedule.lastMonth) {excluded++;continue;}
+      const prepaid=s.schedule.pauses.some(p=>p.from<month && month<tfgMonth_(p.from,p.months));
+      if (prepaid) {
+        members.push([String(s.member),0,0,'休会一括分・当月決済なし']);
+        continue;
+      }
+      const quote=rates=>tfgInstallment_({...s,schedule:{...s.schedule,rates}},debit);
+      const before=quote(old?old.values:s.schedule.rates);
+      const after=quote(revision.values);
+      const uncertain=s.due>debit || row[5]!=='active' || !!row[7] || !!s.intent || before.kind==='initial';
+      if (uncertain) review++;
+      else delta+=after.amount-before.amount;
+      const label={regular:'初年度',loyalty:'長期',pause:'休会一括'}[before.kind];
+      members.push([String(s.member),before.amount,after.amount,uncertain?'要確認':label]);
+      continue;
+    }
     const before=old?old.values[0]:s.amount;
     const after=revision.values[0];
     const uncertain=s.due>debit || !s.rateReview || s.rateReview<=debit ||
@@ -138,20 +166,27 @@ function tfgNoticeDate_(date) {
 
 // Collect new terms separately. Never change an in-flight PaymentIntent.
 function tfgPrepareRevision_(s,list,today,api,notify) {
-  if (s.intent || s.stop || !s.method || !s.rateReview || s.due>=s.rateReview) return '';
+  if (s.intent || s.stop || !s.method || !s.rateReview || (!s.schedule && s.due>=s.rateReview)) return '';
+  if (s.schedule?.lastMonth && !tfgInstallment_(s)) return 'stopped';
   const rate=tfgRevision_(list,s);
-  if (!rate || rate.values[0]===s.amount) return '';
-  if (today<tfgNoticeDate_(rate.date)) return 'active';
+  if (!tfgRateChanged_(s,rate)) return '';
+  if (s.schedule?.initial?.due===s.due) return 'review';
+  if (!tfgRevisionDue_(s,list,today)) return 'active';
   if (today>s.due) return 'review';
   if (!s.revision || s.revision.at!==rate.at) {
     s.revision={at:rate.at,id:s.id+'-rate-'+rate.at,customer:s.customer,email:s.email,
       amount:rate.values[0],due:s.due,anchor:s.anchor,returnUrl:s.returnUrl};
+    if (s.schedule) {
+      s.revision.rateReview=s.rateReview;
+      s.revision.schedule={...s.schedule,rates:rate.values.slice()};
+    }
   }
   const pending=s.revision;
   if (!pending.method) {
     const status=stripeStep_(pending,today,api,(email,subject,body)=>
-      notify(email,'【TFG】月会費改定のご確認',rate.date+' 利用分から月額'+s.amount+
-        '円を'+pending.amount+'円に変更します。リンクから新料金への同意とカード登録をお願いします。\n'+body));
+      notify(email,'【TFG】月会費改定のご確認',rate.date+' 利用分から料金が変わります。'+
+        '次回の決済予定額は'+(s.schedule?tfgInstallment_(pending).amount:pending.amount)+
+        '円です。リンクから新料金への同意とカード登録をお願いします。\n'+body));
     if (status==='expired'||status==='review') return 'review';
     if (!pending.method) return 'rateConsent';
   }
@@ -160,7 +195,8 @@ function tfgPrepareRevision_(s,list,today,api,notify) {
     if (receipt.amount == null) receipt.amount=s.amount;
   }
   s.priorTerms=s.priorTerms||[];
-  s.priorTerms.push({amount:s.amount,session:s.session,terms:s.terms,checked:s.consentChecked});
+  s.priorTerms.push({amount:s.amount,rates:s.schedule?.rates,session:s.session,terms:s.terms,checked:s.consentChecked});
+  if (pending.schedule) s.schedule=pending.schedule;
   for (const field of ['amount','method','terms','session','consentChecked','retryDays']) s[field]=pending[field];
   delete s.revision;
   return '';
