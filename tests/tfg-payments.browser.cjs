@@ -3,7 +3,7 @@ const {chromium}=require('playwright');
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {draftBook,sheet}=require('./tfg-draft-sheets.cjs');
 const ctx={};
-for(const f of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover','TfgCoverage','TfgDrafts'])vm.runInNewContext(fs.readFileSync('gas/'+f+'.gs','utf8'),ctx);
+for(const f of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover','TfgCoverage','TfgDrafts','TfgTransfers'])vm.runInNewContext(fs.readFileSync('gas/'+f+'.gs','utf8'),ctx);
 let rows=[['member','email','JPY','first_date','command','status','state','error','product']];
 const p={getProperty:k=>({ANAUTS_STRIPE_MODE:'test',ANAUTS_STRIPE_TEST_EMAIL:'sample@example.org',ANAUTS_RETURN_URL:'https://example.org/'})[k]||''};
 const master=[['memberNo','email','status','支払方法','name'],['000001','sample@example.org','ACT','カード','試験会員']];
@@ -22,7 +22,7 @@ await page.context().setOffline(true);
 const errors=[];
 page.on('pageerror',e=>{errors.push(e.message);console.log(e.message)});
 await page.exposeFunction('callGas',(name,data)=>{
- if(name==='tfgPandaPreview'||name.startsWith('tfgMigration'))assert.doesNotMatch(JSON.stringify(data),/private|会員番号/);
+ if(name==='tfgPandaPreview'||name.startsWith('tfgMigration')||(data&&name.startsWith('tfgTransfer')))assert.doesNotMatch(JSON.stringify(data),/private|会員番号/);
  return ctx[name](data);
 });
 async function load(html){
@@ -34,6 +34,10 @@ async function load(html){
   tfgScheduleSave(data){callGas('tfgScheduleSave',data).then(ok,fail)},
   tfgMigrationDraftPreview(data){callGas('tfgMigrationDraftPreview',data).then(ok,fail)},
   tfgMigrationDraftSave(data){callGas('tfgMigrationDraftSave',data).then(ok,fail)},
+  tfgMigrationDraftRenew(data){callGas('tfgMigrationDraftRenew',data).then(ok,fail)},
+  tfgTransferList(){callGas('tfgTransferList').then(ok,fail)},
+  tfgTransferPreview(data){callGas('tfgTransferPreview',data).then(ok,fail)},
+  tfgTransferSave(data){callGas('tfgTransferSave',data).then(ok,fail)},
   tfgPandaPreview(data){callGas('tfgPandaPreview',data).then(ok,fail)},
   tfgMigrationPreview(data){callGas('tfgMigrationPreview',data).then(ok,fail)},
   tfgRatePreview(data){callGas('tfgRatePreview',data).then(ok,fail)},
@@ -189,7 +193,9 @@ const leaves=sheet([['氏名','メール','休会開始','休会月数','休会�
 const withdrawals=sheet([['メールアドレス','退会期日']]);
 ctx.SpreadsheetApp={openById:id=>({getSheetByName:n=>id==='leave'?leaves:n==='master'?sheet(master):withdrawals}),
  getActiveSpreadsheet:()=>payment,flush(){}};
-ctx.tfgRateContext_=()=>({today:'2026-12-18',user:'test@example.org',p:{getProperty:k=>k==='TFG_SUSPENSION_BOOK_ID'?'leave':''}});
+ctx.tfgRateContext_=()=>({today:'2026-12-18',user:'test@example.org',p:{getProperty:k=>({
+ TFG_SUSPENSION_BOOK_ID:'leave',ANAUTS_STRIPE_MODE:'test',ANAUTS_STRIPE_KEY:'sk_test_'+'offline',
+ ANAUTS_STRIPE_TEST_EMAIL:'calm@example.org',ANAUTS_RETURN_URL:'https://example.org/'})[k]||''}});
 const ledgerBefore=JSON.stringify(rows);
 await page.click('form button');await page.click('#openAudit');
 assert.equal(await page.isDisabled('#draftOpen'),true);
@@ -263,7 +269,76 @@ await page.click('#draftReload');await page.waitForFunction(()=>document.querySe
 assert.match(await page.innerText('#draftRows'),/課金は未承認/);
 assert.match(await page.innerText('#draftRows'),/初回 2026-12-27（2027-01 分）/);
 assert.equal(JSON.stringify(rows),ledgerBefore);
-await page.click('#draftBack');await page.click('#backToList');
+drafts[1][11]='';
+await page.click('#draftReload');await page.click('#inviteOpen');
+assert.equal(await page.isDisabled('#transferPreview'),true);
+await page.check('#transferAll');
+await page.fill('#transferSearch','wrong@');assert.equal(await page.isDisabled('#transferPreview'),true);
+await page.fill('#transferSearch','calm@');assert.equal(await page.isChecked('#transferAll'),false);
+await page.check('#transferAll');
+await page.click('#transferPreview');await page.waitForSelector('#transferNotice.error');
+await page.selectOption('#transferRows select','campaign');
+await page.fill('#transferRows input[type=date]','2026-05-28');
+await page.fill('#transferRows input[type=month]','2027-07');
+await page.click('#transferPreview');await page.waitForSelector('#transferDialog[open]');
+assert.match(await page.innerText('#confirmRows'),/2027-07/);
+assert.equal(await page.isDisabled('#transferSave'),true);
+await page.check('#transferConsent');await page.click('#transferEdit');await page.click('#transferPreview');
+await page.waitForSelector('#transferDialog[open]');assert.equal(await page.isChecked('#transferConsent'),false);
+await page.check('#transferConsent');await page.click('#transferSave');
+await page.waitForFunction(()=>document.querySelector('#transferNotice').textContent.includes('案内を予約しました'));
+assert.equal(rows.at(-1)[4],'MIGRATE');assert.equal(rows.at(-1)[5],'queued');
+const registered=JSON.parse(rows.at(-1)[6]);
+const fake=(path)=>path==='customers'?{id:'cus_demo'}:path==='checkout/sessions'?{id:'cs_demo',url:'https://example.org/demo'}:
+ {customer:'cus_demo',status:'complete',consent:{terms_of_service:'accepted'},
+  setup_intent:{customer:'cus_demo',status:'succeeded',usage:'off_session',payment_method:'pm_demo'}};
+for(let n=0;n<3;n++)rows.at(-1)[5]=ctx.stripeStep_(registered,'2026-12-18',fake,()=>assert.fail('no mail'));
+rows.at(-1)[6]=JSON.stringify(registered);
+assert.equal(rows.at(-1)[5],'registered');
+await page.click('#transferReload');await page.waitForFunction(()=>document.querySelector('#transferRows').textContent.includes('切替待ち'));
+await page.selectOption('#transferAction','activate');
+await page.check('#transferAll');await page.click('#transferPreview');
+await page.waitForSelector('#transferNotice.error');
+drafts[1][11]='2026-12-18';
+const proofUpload=async(id,raw)=>page.setInputFiles('#proof'+id,{name:id+'.csv',mimeType:'text/csv',buffer:Buffer.from(raw)});
+await proofUpload('Contracts',sourceContracts.replace('2026-06-01,,2026-12-27,calm','2026-06-01,2026-12-18,,calm'));
+await proofUpload('History',historyText);
+await proofUpload('Current',billHeader+'500,private,架空会員,701,レギュラー会員,クレジットカード,2026-12-27,4950,,private');
+await proofUpload('Future',billHeader);
+await page.click('#transferPreview');await page.waitForFunction(()=>document.querySelector('#transferNotice').textContent.includes('旧請求または'));
+assert.equal(rows.at(-1)[5],'registered');
+await proofUpload('Current',billHeader);
+await page.click('#transferPreview');await page.waitForSelector('#transferDialog[open]');
+assert.match(await page.innerText('#confirmSummary'),/4,950円/);
+await page.check('#transferConsent');await page.click('#transferSave');
+await page.waitForFunction(()=>document.querySelector('#transferNotice').textContent.includes('切替を承認しました'));
+assert.equal(rows.at(-1)[5],'active');
+assert.doesNotMatch(await page.innerText('#transfers'),/pm_demo|cs_demo|cus_demo/);
+assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+if(process.env.TRANSFER_SCREENSHOT){
+ const count=rows.length;
+ for(const [i,status] of ['registered','waiting','expired','active','queued'].entries()){
+  const sample=JSON.parse(rows[count-1][6]),m=sample.migration;
+  sample.email=['spring','summer','autumn','winter','maple'][i]+'@example.org';
+  m.sourceId=String(780+i);m.sentOn='2026-12-16';
+  if(status!=='active'){delete m.activatedAt;delete m.stop}
+  if(!['registered','active'].includes(status)){delete m.registeredOn;delete sample.method;sample.sent=true}
+  if(status==='queued'){delete m.sentOn;delete sample.sent}
+  if(i===1||i===4){delete sample.plan;delete sample.schedule;sample.amount=m.price=1100;sample.product='LOCKER'}
+  if(status==='active'){
+   sample.receipts=[{date:'2026-11-27',amount:4950}];m.first='2026-11-27';m.sentOn='2026-11-16';m.registeredOn=m.stop='2026-11-18';
+  }
+  rows.push(['',sample.email,m.price,m.first,'MIGRATE',status,JSON.stringify(sample),'',sample.product]);
+ }
+ await page.setViewportSize({width:1060,height:735});await page.click('#transferReload');
+ await page.waitForFunction(()=>document.querySelectorAll('#transferRows tr').length===6);
+ await page.screenshot({path:process.env.TRANSFER_SCREENSHOT});
+ rows.length=count;await page.setViewportSize({width:850,height:700});
+}
+rows.pop();
+await page.click('#transferBack');
+console.log('transfer selection, preview, queue, post-stop proof, duplicate prevention and approval OK');
+
 await page.fill('#asof','2026-12-19');assert.equal(await page.isVisible('#draftOpen'),false);
 ctx.SpreadsheetApp=oldApp;ctx.tfgRateContext_=oldContext;
 console.log('draft preview, consent reset, separate save, repeat import and manual checks OK');

@@ -137,10 +137,11 @@ function saveAuthBootstrapCache_(){
   const subject=currentAuthSubject_();
   if(!subject)return;
   try{
+    const {tfg_payment_book:privateBook,...profile}=state.authUser;
     localStorage.setItem(AUTH_BOOTSTRAP_CACHE_KEY,JSON.stringify({
       subject,
       saved_at:Date.now(),
-      profile:state.authUser,
+      profile,
       staff_schedule_date:state.staffScheduleBootstrapDate||state.staffScheduleDate||"",
       staff_schedule_error:state.staffScheduleBootstrapError||"",
       staff_schedule:state.staffSchedule||null
@@ -250,6 +251,16 @@ function enforceSogaStaffUi_(){
   const storeChip=document.querySelector(".store-chip");
   if(storeChip)storeChip.textContent="9R / SOGA";
 }
+function applyTfgPaymentNavigation_(){
+  const link=$("#tfgPayments");
+  if(!link)return;
+  const id=state.authUser?.tfg_payment_book||"";
+  const allowed=authEnabled() && !state.authRestoredFromCache && !!state.idToken &&
+    state.authUser?.active===true && hasPermission("ADMIN","MANAGER") && /^[A-Za-z0-9_-]{20,100}$/.test(id);
+  link.classList.toggle("is-hidden",!allowed);
+  if(allowed)link.href="https://docs.google.com/spreadsheets/d/"+id+"/edit";
+  else link.removeAttribute("href");
+}
 function applyPermissionUi(){
   if(!authEnabled())return;
   const permission=String(state.authUser?.permission||"STAFF").toUpperCase();
@@ -262,6 +273,7 @@ function applyPermissionUi(){
   if($("#authUserName"))$("#authUserName").textContent=roleHonorific(state.authUser);
   if($("#authUserPermission"))$("#authUserPermission").textContent=permission;
   enforceSogaStaffUi_();
+  applyTfgPaymentNavigation_();
 }
 
 function applyAuthBootstrap_(data){
@@ -468,6 +480,7 @@ function logout(){
   state.idToken="";
   state.authUser=null;
   state.authRestoredFromCache=false;
+  applyTfgPaymentNavigation_();
   clearStoredAuthTokens_();
   clearFastLocalCaches_();
   loginMonthPrefetch_=null;
@@ -496,7 +509,7 @@ $("#loginForm")?.addEventListener("submit",doLogin);
 $("#logoutButton")?.addEventListener("click",logout);
 
 $$(".nav-button").forEach(b=>b.onclick=async()=>{$$(".nav-button").forEach(x=>x.classList.toggle("is-active",x===b));$$(".view").forEach(x=>x.classList.remove("is-active"));$("#"+b.dataset.view+"View").classList.add("is-active");if(b.dataset.view==="staffSchedule")await loadStaffSchedule();if(b.dataset.view==="trainerSchedule")await loadTrainerSchedule();if(b.dataset.view==="myShift")await loadMyShiftView()});
-$$(".registration-card").forEach(b=>b.onclick=()=>showRegistration(b.dataset.registration));
+$$(".registration-card[data-registration]").forEach(b=>b.onclick=()=>showRegistration(b.dataset.registration));
 async function showRegistration(type){if(authEnabled()&&!hasPermission("ADMIN","MANAGER"))return;["#staffManager","#shiftManager","#serviceManager","#serviceHoursManager","#presenceManager","#registrationPlaceholder"].forEach(x=>$(x)?.classList.add("is-hidden"));if(type==="staff"){$("#staffManager").classList.remove("is-hidden");await loadStaff();if(!state.selectedStaffCode)resetStaffForm();return}if(type==="shift"){$("#shiftManager").classList.remove("is-hidden");await Promise.all([loadStaff(),loadStores()]);setupShift();return}if(type==="service"){$("#serviceManager").classList.remove("is-hidden");await loadServices();setupServiceManager();return}if(type==="hours"){$("#serviceHoursManager").classList.remove("is-hidden");await loadServices();setupServiceHours();return}if(type==="presence"){$("#presenceManager").classList.remove("is-hidden");await loadStores();setupPresenceManager();return}const map={},v=map[type]||["🛠️","準備中"];$("#placeholderIcon").textContent=v[0];$("#placeholderTitle").textContent=v[1];$("#registrationPlaceholder").classList.remove("is-hidden")}
 async function loadStaff(){try{const j=await apiGet("getStaff",{include_inactive:"true"});state.staff=Array.isArray(j.data?.staff)?j.data.staff:Array.isArray(j.data)?j.data:[];renderStaff()}catch(e){state.staff=[];$("#staffList").innerHTML=`<div class="no-staff">${esc(e.message)}</div>`}}
 async function loadStores(){try{const j=await apiGet("getStores");state.stores=Array.isArray(j.data)?j.data:[]}catch(e){msg(e.message,true)}}

@@ -11,6 +11,7 @@ function sheet(values) {
       const slice=arr=>arr.slice(row-1,row-1+h).map(v=>v.slice(col-1,col-1+w));
       return {getValues:()=>slice(values),getDisplayValues:()=>slice(values).map(r=>r.map(String)),
         getFormulas:()=>slice(formulas),setNumberFormat(){},setBackground(){},
+        setValue(value){this.setValues([[value]])},
         setValues(block) {
           if (h!==block.length || block.some(r=>r.length!==w)) throw Error('size');
           for (let i=0;i<h;i++) {
@@ -27,7 +28,7 @@ function draftBook(ledger) {
   const tabs={StripeContracts:sheet(ledger)};
   return {tabs,getId:()=>'book',getSheetByName:name=>tabs[name]||null,
     insertSheet(name) {
-      if (name!=='TFG_MigrationDrafts' || tabs[name]) throw Error('unexpected write');
+      if (!['TFG_MigrationDrafts','TFG_MigrationArchive'].includes(name) || tabs[name]) throw Error('unexpected write');
       return tabs[name]=sheet([]);
     }
   };

@@ -3,3 +3,15 @@
 !appsscript.json
 !**/*.gs
 !**/*.html
+# Private spreadsheet-bound TFG payment app. Never publish via the shared router.
+97_StripeRecurring.gs
+98_TfgRates.gs
+TfgBilling.gs
+TfgCoverage.gs
+TfgCutover.gs
+TfgDrafts.gs
+TfgMigration.gs
+TfgTransfers.gs
+TfgMigration.html
+TfgRates.html
+TfgSchedule.html

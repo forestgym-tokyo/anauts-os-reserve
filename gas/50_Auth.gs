@@ -33,6 +33,18 @@ function isRestrictedSogaStaff_(auth) {
   return permission === "STAFF" && storeCode === "SOGA";
 }
 
+// Navigation only. Google sharing and the bound script independently
+// authorize the operator. This app never reads the payment spreadsheet.
+function tfgPaymentNavigation_(auth) {
+  if (!["ADMIN","MANAGER"].includes(auth.permission) || auth.profile.active !== true ||
+      String(auth.brand_code || "").trim().toUpperCase() !== "TFG") return "";
+  const p = PropertiesService.getScriptProperties();
+  const allowed = (p.getProperty("TFG_PAYMENT_NAV_ADMINS") || "").toLowerCase().split(",").map(s=>s.trim());
+  if (!auth.email || !allowed.includes(auth.email)) return "";
+  const id = p.getProperty("TFG_PAYMENT_NAV_BOOK") || "";
+  return /^[a-zA-Z0-9_-]{20,100}$/.test(id) ? id : "";
+}
+
 function getCurrentUser(params) {
   try {
     params = params || {};
@@ -42,6 +54,9 @@ function getCurrentUser(params) {
     if (isRestrictedSogaStaff_(auth)) {
       return successResponse(auth.profile);
     }
+
+    const paymentBook = tfgPaymentNavigation_(auth);
+    if (paymentBook) auth.profile.tfg_payment_book = paymentBook;
 
     if (!normalizeAuthBoolean_(params.include_staff_schedule)) {
       return successResponse(auth.profile);
@@ -109,6 +124,7 @@ function requireAuth_(params, allowedPermissions) {
     email: email,
     staff_code: access.staff_code,
     permission: permission,
+    brand_code: normalized.brand_code,
     profile: {
       email: email,
       staff_code: access.staff_code,

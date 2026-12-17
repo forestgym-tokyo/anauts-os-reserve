@@ -198,7 +198,8 @@ function tfgScheduleDraft_(input) {
     const row=rows[index];
     s=JSON.parse(row[6]||'null');
     if (!s?.schedule || stripeEmail_(s.email)!==email || s.mode!==mode ||
-        row[4]!== (s.schedule.initial?'ENROLL':'TRANSFER') || row[5]!=='active' || row[7] ||
+        row[4]!== (s.migration?'MIGRATE':s.schedule.initial?'ENROLL':'TRANSFER') || row[5]!=='active' || row[7] ||
+        (s.migration && !s.migration.activatedAt) ||
         s.product!=='MEMBERSHIP' || s.intent || s.revision || s.due<today)
       throw Error('予定を変更できる有効なキャンペーンレギュラー契約ではありません');
   }

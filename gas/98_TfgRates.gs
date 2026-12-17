@@ -60,6 +60,7 @@ function tfgRateSave(input) {
 
 function tfgRateMenu_() {
   SpreadsheetApp.getUi().createMenu('TFG 決済').addItem('会費・休退会予定','showTfgSchedule').addItem('料金改定','showTfgRates').addItem('移行前チェック','showTfgMigration')
+    .addItem('カード再登録・切替管理','showTfgTransfers')
     .addSeparator().addItem('Stripe テスト接続を確認','showTfgStripeTest').addToUi();
 }
 
@@ -176,6 +177,7 @@ function tfgNoticeDate_(date) {
 
 // Collect new terms separately. Never change an in-flight PaymentIntent.
 function tfgPrepareRevision_(s,list,today,api,notify) {
+  if (s.migration && !s.migration.activatedAt) return '';
   if (s.intent || s.stop || !s.method || !s.rateReview || (!s.schedule && s.due>=s.rateReview)) return '';
   if (s.schedule?.lastMonth && !tfgInstallment_(s)) return 'stopped';
   const rate=tfgRevision_(list,s);

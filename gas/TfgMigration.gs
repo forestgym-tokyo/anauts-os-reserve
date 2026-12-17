@@ -2,7 +2,7 @@
 function showTfgMigration() {
   tfgRateContext_();
   SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutputFromFile('TfgMigration')
-    .setWidth(940).setHeight(720),'TFG ｜ 月額パンダ移行前チェック');
+    .setWidth(1060).setHeight(720),'TFG ｜ 月額パンダ移行前チェック');
 }
 
 function tfgMigrationRows_(rows, names, includeLine=false) {
@@ -203,21 +203,9 @@ function tfgPandaDuplicate_(c,records,initials,history,changed,asOf) {
   return {token,id:c.id,initial:first.id,paid:paid.executed,selected,other};
 }
 
-function tfgPandaCompare_(contracts,charges,master,ledger,asOf,withdrawals=new Map(),previous=null,decisions=[],requests=null) {
-  if (!tfgValidDate_(asOf) || !contracts.length || !charges.length) throw Error('基準日とCSVを確認してください');
-  const norm=v=>String(v||'').normalize('NFKC').replace(/\s/g,'');
+function tfgPaymentHistory_(charges,asOf,counts={paid:0,failed:0,refunded:0}) {
   const validId=v=>/^[0-9]+$/.test(v);
-  function group(map,key,value) {
-    if (!map.has(key)) map.set(key,[]);
-    map.get(key).push(value);
-  }
-  if (!Array.isArray(decisions) || new Set(decisions).size!==decisions.length)
-    throw Error('重複確認の選択を確認してください');
-  const pending=new Set(decisions),proposals=[];
-  const counts={contracts:contracts.length,charges:charges.length,paid:0,failed:0,refunded:0,
-    matched:0,orphanContracts:0,unmatched:0,single:0,bank:0,overdue:0,upcoming:0,
-    membership:0,locker:0,pause:0,noHistory:0,upcomingPaid:0,pauseConflict:0};
-  const history=new Map(),ids=new Set(),bills=new Set();
+  const history=new Map(),bills=new Set();
   for (const event of charges) {
     const [bill,name,contract,item,method,amount,scheduled,executed,status,refund]=event;
     if (!validId(bill) || !validId(contract) || bills.has(bill))
@@ -232,8 +220,27 @@ function tfgPandaCompare_(contracts,charges,master,ledger,asOf,withdrawals=new M
     if (refund) counts.refunded++;
     else if (status==='成功') counts.paid++;
     else counts.failed++;
-    group(history,contract,{bill,name,item,method,amount,scheduled,executed,status,refund});
+    if (!history.has(contract)) history.set(contract,[]);
+    history.get(contract).push({bill,name,item,method,amount,scheduled,executed,status,refund});
   }
+  return history;
+}
+
+function tfgPandaCompare_(contracts,charges,master,ledger,asOf,withdrawals=new Map(),previous=null,decisions=[],requests=null) {
+  if (!tfgValidDate_(asOf) || !contracts.length || !charges.length) throw Error('基準日とCSVを確認してください');
+  const norm=v=>String(v||'').normalize('NFKC').replace(/\s/g,'');
+  const validId=v=>/^[0-9]+$/.test(v);
+  function group(map,key,value) {
+    if (!map.has(key)) map.set(key,[]);
+    map.get(key).push(value);
+  }
+  if (!Array.isArray(decisions) || new Set(decisions).size!==decisions.length)
+    throw Error('重複確認の選択を確認してください');
+  const pending=new Set(decisions),proposals=[];
+  const counts={contracts:contracts.length,charges:charges.length,paid:0,failed:0,refunded:0,
+    matched:0,orphanContracts:0,unmatched:0,single:0,bank:0,overdue:0,upcoming:0,
+    membership:0,locker:0,pause:0,noHistory:0,upcomingPaid:0,pauseConflict:0};
+  const history=tfgPaymentHistory_(charges,asOf,counts),ids=new Set();
   const changes=previous?tfgPandaChanges_(contracts,previous):null;
   const changed=new Map((changes||[]).map(([id,field])=>[id,field]));
   const byMail=new Map(),byName=new Map(),existing=new Map();

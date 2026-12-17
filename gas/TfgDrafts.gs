@@ -1,6 +1,6 @@
 // TFG only. A separate review sheet, with no Stripe commands or automatic
 // transition to StripeContracts. A–J identify the original evidence, K–Q are
-// operator fields. Only the append path below can create rows.
+// operator fields. A superseded row must be archived before an explicit renewal.
 function tfgDraftHeaders_() {
   return ['月額パンダ契約番号','登録メール','商品区分','月額パンダ商品','契約開始日',
     '月額パンダ次回予定日','直近3回の各回実績額（参考）','照合した請求番号（古い順）','資料基準日','照合キー',
@@ -45,7 +45,7 @@ function tfgDraftReserved_(drafts,email,product) {
   return drafts.byKey.has(tfgDraftKey_(stripeEmail_(email),product==='LOCKER'?'ロッカー':'会費'));
 }
 
-function tfgDraftReview_(row,today) {
+function tfgDraftReview_(row,today,beforeInvite=false) {
   const [through,stop,first,amount,terms,consent,memo]=row.slice(10).map(v=>v.trim());
   const issues=[];
   const next=row[5], month=next.slice(0,7);
@@ -53,7 +53,7 @@ function tfgDraftReview_(row,today) {
   const due=tfgValidDate_(first) && first.endsWith('-27');
   if (!paid) issues.push('支払済み最終利用月を確認');
   else if (through!==month) issues.push('支払済み利用月と旧次回予定が不一致');
-  if (!tfgValidDate_(stop) || stop>today || stop<tfgMonth_(month,-1)+'-27' || stop>=next)
+  if ((!beforeInvite || stop) && (!tfgValidDate_(stop) || stop>today || stop<tfgMonth_(month,-1)+'-27' || stop>=next))
     issues.push('旧請求停止日を確認');
   if (!due || first<=today) issues.push('初回決済日は将来の27日を指定');
   else {
@@ -81,7 +81,7 @@ function tfgDraftPlan_(source,existing,asOf,today) {
     const entries=receipts.get(charge[2]);
     if (entries) entries.push(charge);
   }
-  const rows=[],items=[],seen=new Set(),members=new Set();
+  const rows=[],items=[],seen=new Set(),members=new Set(),renewals=new Map();
   const {byId,byKey}=existing;
   const visited=new Set();
   for (const r of matches) {
@@ -117,10 +117,19 @@ function tfgDraftPlan_(source,existing,asOf,today) {
     const base=[id,email,kind,item,start,next,amount,recent.map(c=>c[0]).join(' / '),asOf];
     if (line) {
       const saved=existing.rows[line];
+      if (asOf===today && saved[5]<today && !saved[11].trim() &&
+          base.slice(0,5).every((v,i)=>v===saved[i]) && recent.some(c=>c[6]===saved[5]) &&
+          saved[8]<=asOf && saved[5]<next) {
+        renewals.set(id,[...base,tfgDraftEvidence_(base),'','','','','','','']);
+        record.oldDue=saved[5];
+        hold('旧予定分の入金を確認。未切替の下書きを更新できます');
+        continue;
+      }
       if (base.slice(0,8).some((v,i)=>v!==saved[i]) || saved[8]>asOf) {
         hold('保存時の契約・実績と相違。上書きせず確認');continue;
       }
       const issues=tfgDraftReview_(saved,today);
+      record.canInvite=!saved[11].trim() && !tfgDraftReview_(saved,today,true).length;
       // Limit the view to known formats. Operator notes stay on the sheet.
       if (/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(saved[10])) record.through=saved[10];
       if (tfgValidDate_(saved[12]) && saved[12].endsWith('-27')) {
@@ -144,7 +153,7 @@ function tfgDraftPlan_(source,existing,asOf,today) {
   }
   const count=status=>items.filter(r=>r.status===status).length;
   const {card,extra,price}=report.coverage.totals;
-  return {rows,view:{asOf,items,card,extra,price,total:report.audit.length,matched:matches.length,add:rows.length,
+  return {rows,renewals,view:{asOf,items,card,extra,price,total:report.audit.length,matched:matches.length,add:rows.length,
     members:members.size,locker:rows.filter(r=>r[2]==='ロッカー').length,
     pending:count('確認待ち'),checked:count('入力点検済'),held:count('再照合')}};
 }
@@ -155,9 +164,9 @@ function tfgDraftBuild_(input) {
   const book=SpreadsheetApp.getActiveSpreadsheet();
   const source=tfgPandaSource_(input,context,true);
   const existing=tfgDraftRead_(book);
-  const {rows,view}=tfgDraftPlan_(source,existing,input.asOf,today);
-  view.token=tfgScheduleToken_([book.getId(),user,today,view,rows,existing.rows,source.report.coverage]);
-  return {book,existing,rows,view};
+  const {rows,view,renewals}=tfgDraftPlan_(source,existing,input.asOf,today);
+  view.token=tfgScheduleToken_([book.getId(),user,today,view,rows,existing.rows,source.report.coverage,Array.from(renewals)]);
+  return {book,existing,rows,view,renewals,context};
 }
 
 function tfgMigrationDraftPreview(input) {
@@ -191,6 +200,54 @@ function tfgMigrationDraftSave(input) {
     }
     SpreadsheetApp.flush();
     return {saved:rows.length,members:view.members};
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// When the old provider actually collected the missed due date, archive
+// this review and require a new paid-through, price and consent. Never carry
+// an old card, approval or charge to a later cycle.
+function tfgMigrationDraftRenew(input) {
+  if (input.confirmed!==true || !input.token || !input.id) throw Error('更新する下書きを確認してください');
+  const lock=LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const {book,existing,view,renewals,context}=tfgDraftBuild_(input.source);
+    const updated=renewals.get(input.id),i=existing.byId.get(input.id);
+    if (!updated || input.token!==view.token || !i) throw Error('下書きの対象が変わりました。再点検してください');
+    const old=existing.rows[i];
+    const product=old[2]==='会費'?'MEMBERSHIP':'LOCKER';
+    const {rows,index}=tfgTransferLedger_(book);
+    if (stripeConflict_(rows,-1,old[1],product,index)) throw Error('移行中の契約を確認してください');
+    for (const row of rows.slice(1)) {
+      if (row[4]!=='MIGRATE' && !String(row[6]).includes('"migration":')) continue;
+      const s=JSON.parse(row[6]||'null');
+      if (s?.migration?.sourceId===input.id &&
+          (row[5]!=='stopped' || s.migration.activatedAt || s.intent || s.receipts.length))
+        throw Error('切替済み・処理中の契約は更新できません');
+    }
+    const archive=book.getSheetByName('TFG_MigrationArchive')||book.insertSheet('TFG_MigrationArchive');
+    const header=['保存キー','担当者','記録日時','旧下書き（JSON）'];
+    const previous=archive.getLastRow()?archive.getDataRange().getDisplayValues():[];
+    if (previous.length && JSON.stringify(previous[0])!==JSON.stringify(header))
+      throw Error('移行下書きの保存履歴を確認してください');
+    const key=tfgDraftEvidence_(old),snapshot=JSON.stringify(old);
+    const prior=previous.find(r=>r[0]===key);
+    if (prior && prior[3]!==snapshot) throw Error('保存済みの下書きと相違があります');
+    if (!prior) {
+      const entry=[key,context.user,new Date().toISOString(),snapshot];
+      const block=previous.length?[entry]:[header,entry];
+      const cap=archive.getMaxRows();
+      if (previous.length+block.length>cap) archive.insertRowsAfter(cap,previous.length+block.length-cap);
+      const out=archive.getRange(previous.length+1,1,block.length,4);
+      out.setNumberFormat('@');out.setValues(block);SpreadsheetApp.flush();
+    }
+    const range=existing.sheet.getRange(i+1,1,1,updated.length);
+    if (JSON.stringify(range.getDisplayValues()[0])!==snapshot || range.getFormulas().some(r=>r.some(Boolean)))
+      throw Error('下書きが変更されました。再点検してください');
+    range.setNumberFormat('@');range.setValues([updated]);SpreadsheetApp.flush();
+    return {id:input.id,next:updated[5]};
   } finally {
     lock.releaseLock();
   }

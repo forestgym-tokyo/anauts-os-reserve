@@ -54,14 +54,46 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 #coveragePanel small{display:block}#coverageSearch{width:225px}#coveragePanel #coverageCount{margin-bottom:8px}
 #coveragePanel .line{margin-top:8px}#coveragePanel label{margin:0}
 #coverageSummary{border-left:3px solid #006d60;margin:6px 0}
+#transfers header,#transfers footer{display:flex;align-items:center;justify-content:space-between;gap:14px}
+#transfers h3{margin:0;font-size:18px}#transfers button,#progressOpen,#inviteOpen{padding:7px 12px}
+#transfers header button,#transferEdit,#progressOpen{color:#00665b;background:white;border-color:#8ab9b3}
+#transferEnv{letter-spacing:.06em;font-weight:bold;color:#00665b}#transferEnv.live{color:#aa3802}
+#transferTotals{display:flex;gap:8px;margin:14px 0}
+#transferTotals span{flex:1;background:#edf4f7;border-radius:7px;padding:8px 12px;font-size:12px}
+#transferTotals b{display:block;line-height:1.2;font-size:23px;font-variant-numeric:tabular-nums}
+#transferTotals .good{background:#e2f5ef;color:#00665b}#transferTotals .attention{background:#fff1df;color:#8a3b0b}
+#transferControls{border:none;padding:0}
+#transfers label{margin:0;gap:3px}#transferSearch{width:180px}
+#transferFiles{border:1px solid #bed3d7;padding:8px 12px;margin:10px 0;border-radius:6px}
+#transferFiles label{flex:1;min-width:0}#transferFiles .line{margin-top:8px}
+#transferFiles summary{cursor:pointer;color:#00665b;font-weight:600}
+#transfers input[type=checkbox]{accent-color:#006d60;vertical-align:middle;width:16px;height:16px}
+#transferScroll,#confirmScroll{max-height:calc(100vh - 330px);min-height:124px;overflow:auto;border:1px solid #d7e3e7;border-radius:6px;margin:12px 0}
+#transferFiles[open]:not([hidden])~#transferScroll{max-height:calc(100vh - 465px)}
+#transfers td,#transfers th{white-space:pre-line;vertical-align:top;overflow-wrap:anywhere;min-width:0;padding:9px}
+#transfers table{table-layout:fixed}#transfers th:first-child{width:36px}
+#transferScroll th:nth-child(2){width:15%}#transferScroll th:nth-child(3){width:25%}
+#transferScroll th:nth-child(4){width:21%}#transferScroll th:nth-child(5){width:15%}
+#transferScroll tr:has(input:checked){background:#effaf6}
+#transferScroll tr.warn td:nth-child(2){color:#943900}
+#transferScroll td:nth-child(2){font-weight:bold;color:#00665b}
+#transferScroll td select,#transferScroll td input:not([type=checkbox]),#transferScroll td label{width:100%;min-width:0;margin-bottom:4px;padding:3px 0}
+#transferNotice{padding:9px 12px;border-left:3px solid #006d60;background:#eef7f6;font-size:13px;white-space:pre-line}
+#transferNotice.error{background:#fff1df;border-color:#9b4005;color:#8c3700}
+#transferActions{margin-top:10px}#transferActions button{flex-shrink:0}
+#transferDialog,#renewDialog{width:min(760px,95%);color:#173446;border:none;border-radius:10px;padding:20px}
+#transferDialog::backdrop{background:#10273888}#confirmScroll{max-height:38vh}
+#confirmScroll th:first-child{width:34%}#transferDialog label{display:flex;align-items:center;gap:8px;font-size:14px;margin:14px 0}
+#transferDialog input{flex-shrink:0}
 [hidden]{display:none!important}
 </style>
+<main id="preflight">
 <form>
 <div class="line">
 <label>データ形式<select id="format"><option value="panda">月額パンダ（契約メールで照合）</option><option value="legacy">整形済み（メールで照合）</option></select></label>
 <label>文字コード<select id="encoding"><option>UTF-8</option><option>Shift_JIS</option></select></label>
 <label id="base">基準日<input type="date" required id="asof"></label>
-<button>事前照合する</button></div>
+<button>事前照合する</button><button type="button" id="progressOpen">再登録・切替管理</button></div>
 <div id="files" class="line">
 <fieldset id="members"><legend>今回の契約CSV</legend><input type="file" required accept=".csv"><div></div></fieldset>
 <fieldset id="previous"><legend>前回の契約CSV（任意）</legend><input type="file" accept=".csv"></fieldset>
@@ -128,12 +160,12 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 <header><h3>TFG ｜ 移行下書き</h3><button type="button" id="draftBack">切替前点検に戻る</button></header>
 <p id="draftMessage" role="status"></p>
 <small>会費とロッカーを別々に照合します。実績額は参考値です。保存先は決済管理用ファイルの「TFG_MigrationDrafts」です。<br>
-保存後は K〜Q 列に支払済み最終利用月、旧請求の停止、初回日、月額、契約条件、同意、メモを入力し、再点検してください。</small>
+K・M〜Q 列を記入して再点検してください。L 列の停止確認日はカード再登録後、旧請求停止を確認してから記入します。</small>
 <div id="draftDetails" hidden>
 <div class="line">
 <label>状態<select id="draftFilter"></select></label><label>検索<input type="search" id="draftSearch" placeholder="メール・契約番号・理由"></label>
 <small id="draftCount"></small>
-<button type="button" id="draftReload">下書きを再点検</button></div>
+<button type="button" id="draftReload">下書きを再点検</button><button type="button" id="inviteOpen" hidden>再登録案内を準備</button></div>
 <div id="draftTable"><table>
 <colgroup><col style="width:14%"><col style="width:25%"><col style="width:16%"><col style="width:12%"><col style="width:33%"></colgroup>
 <thead><tr><th>状態・台帳行</th><th>契約・登録メール</th><th>旧次回予定日</th><th>実績額</th><th>切替予定・確認事項</th></tr></thead>
@@ -141,7 +173,51 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 <footer id="draftActions" hidden>
 <label><input id="draftConfirm" type="checkbox"><span id="draftConsent"></span></label>
 <button type="button" id="draftSave" disabled>下書きを保存</button></footer>
+<dialog id="renewDialog">
+<h3>未切替の下書きを更新</h3><p id="renewDetails"></p>
+<small>旧下書きを履歴に保存し、最新の契約・入金実績に差し替えます。K〜Q列は再入力が必要です。カード・同意は引き継ぎません。案内と決済は行いません。</small>
+<footer><button type="button" id="renewBack">戻る</button><button type="button" id="renewSave">旧下書きを保存して更新</button></footer>
+</dialog>
 </div>
+</section>
+</main>
+<section id="transfers" hidden>
+<header><div><small id="transferEnv"></small><h3 id="transferTitle">カード再登録・切替管理</h3></div>
+<div class="line"><button id="transferReload">再読込</button><button id="transferBack">移行前チェックに戻る</button></div></header>
+<div id="transferTotals"></div>
+<fieldset id="transferControls">
+<div class="line">
+<label>操作<select id="transferAction">
+<option value="">進捗を見る</option><option value="activate">旧請求停止後の切替</option>
+<option value="reissue">期限切れの案内を再発行</option><option value="cancel">未切替の移行を取り消す</option>
+<option value="invite" hidden>カード再登録案内</option></select></label>
+<label>商品<select id="transferProduct"><option value="">すべて</option><option>会費</option><option>ロッカー</option></select></label>
+<label id="stageLabel">進捗<select id="transferStage"></select></label>
+<label>検索<input type="search" placeholder="メール・契約番号" id="transferSearch"></label>
+<small id="transferCount"></small></div>
+<details id="transferFiles" hidden>
+<summary>停止後のCSVを選択</summary>
+<small>旧請求停止の確認日を下書きの L 列に記入してから、本日取得した4ファイルを選択してください。請求が0件の場合も見出しが必要です。</small>
+<div class="line">
+<label>文字コード<select id="proofEncoding"><option>UTF-8</option><option>Shift_JIS</option></select></label>
+<label>契約一覧｜全て<input id="proofContracts" type="file" accept=".csv"></label>
+<label>全期間決済明細<input id="proofHistory" type="file" accept=".csv"></label>
+<label>請求一覧｜今月決済<input id="proofCurrent" type="file" accept=".csv"></label>
+<label>請求一覧｜来月以降<input id="proofFuture" type="file" accept=".csv"></label>
+</div></details>
+<div id="transferScroll"><table>
+<thead><tr><th id="selection"><input type="checkbox" id="transferAll" aria-label="表示分を選択"></th>
+<th>進捗・台帳行</th><th>商品・旧契約番号 / 登録メール</th><th id="termsHeading">契約条件</th><th>初回予定</th><th id="stepHeading">案内・登録</th></tr></thead>
+<tbody id="transferRows"></tbody></table></div>
+</fieldset>
+<div id="transferNotice" role="status"></div>
+<footer id="transferActions" hidden><small id="transferGuidance"></small><button id="transferPreview" disabled>選択内容を確認</button></footer>
+<dialog id="transferDialog">
+<h3 id="confirmTitle"></h3><p id="confirmSummary"></p>
+<div id="confirmScroll"><table><thead><tr><th>登録メール・契約番号</th><th>商品・プラン</th><th>初回決済日</th><th>初回予定額</th></tr></thead><tbody id="confirmRows"></tbody></table></div>
+<label><input type="checkbox" id="transferConsent"><span id="transferConsentText"></span></label>
+<footer><button id="transferEdit">戻って修正</button><button id="transferSave" disabled>確定する</button></footer>
+</dialog>
 </section>
 <script>
 const $=s=>document.querySelector(s);
@@ -400,10 +476,31 @@ function draftList(){
   if(r.status==='再照合')tr.className='warn';
   const plan=[r.through?'支払済み '+r.through+' まで':'',r.first?'初回 '+r.first+'（'+r.service+' 分）':'',
    r.price?'切替後 '+r.price.toLocaleString('ja-JP')+'円':''].filter(Boolean);
-  const note=plan.concat(r.issues.join('・')||(r.status==='追加予定'?'確認欄は空欄で保存':'入力内容に矛盾なし。課金は未承認')).join('\n');
+  const note=plan.concat(r.canInvite?'再登録案内が可能。旧請求の停止は登録後':r.issues.join('・')||(r.status==='追加予定'?'確認欄は空欄で保存':'入力内容に矛盾なし。課金は未承認')).join('\n');
   for(const v of [r.status+(r.line?'\n'+r.line+' 行目':''),r.kind+'　'+r.id+'\n'+r.email,r.next,
      r.amount?r.amount.toLocaleString('ja-JP')+'円':'―',note])tr.insertCell().textContent=v;
+  if(r.oldDue){
+   const button=document.createElement('button');button.type='button';button.textContent='期限を過ぎた下書きを更新';
+   button.onclick=()=>renewDraft(r);tr.lastElementChild.append(document.createElement('br'),button);
+  }
  }
+}
+function renewDraft(r){
+ const dialog=$('#renewDialog'),save=$('#renewSave'),back=$('#renewBack');
+ const data={source:draftSource,id:r.id,token:draftView.token,confirmed:true};
+ $('#renewDetails').textContent=r.kind+'　契約 '+r.id+'　下書き '+r.line+' 行目\n旧予定 '+r.oldDue+' の入金あり　→　新しい次回予定 '+r.next;
+ save.disabled=back.disabled=false;
+ back.onclick=()=>dialog.close();
+ dialog.oncancel=e=>{if(save.disabled)e.preventDefault()};
+ save.onclick=()=>{
+  save.disabled=back.disabled=true;
+  google.script.run.withSuccessHandler(()=>{
+   dialog.close();draftRequest(false);
+  }).withFailureHandler(e=>{
+   dialog.close();$('#draftMessage').className='error';$('#draftMessage').textContent=e.message;
+  }).tfgMigrationDraftRenew(data);
+ };
+ dialog.showModal();
 }
 function draftRequest(save){
  if(!draftSource || (save && (!draftView?.add||!$('#draftConfirm').checked)))return;
@@ -437,6 +534,7 @@ function draftRequest(save){
   $('#draftSearch').value='';$('#draftDetails').hidden=false;
   $('#draftActions').hidden=!data.add;
   $('#draftConsent').textContent='絞り込みに関係なく追加予定の全 '+data.add+' 件を保存します。案内・決済は開始しません。';
+  $('#inviteOpen').hidden=!data.items.some(r=>r.canInvite);
   draftList();
  }).withFailureHandler(fail);
  if(save)runner.tfgMigrationDraftSave(payload);else runner.tfgMigrationDraftPreview(payload);
@@ -540,5 +638,210 @@ async function compare(decisions){
   const runner=google.script.run.withSuccessHandler(v=>{if(current===serial){draftSource=panda?data:null;render(v,emails)}}).withFailureHandler(e=>{if(current===serial)done(e.message,true)});
   if(panda)runner.tfgPandaPreview(data);else runner.tfgMigrationPreview(data);
  }catch(e){if(current===serial)done(e.message||'CSVの文字コードとファイルを確認してください',true)}
+};
+// This dialog runs only in the restricted payment workbook. Do not persist
+// selections, CSV data, Checkout URLs or member details in the browser.
+let transferRows=[],transferToday='',transferSelection=[],transferPending=null,transferBusy=false;
+const transferAction=()=>$('#transferAction').value;
+const transferMoney=n=>Number(n).toLocaleString('ja-JP')+'円';
+const transferLabels={invite:'案内を予約',activate:'切替を承認',reissue:'再発行を予約',cancel:'移行を取り消す'};
+function transferMsg(text,error=false){
+ const box=$('#transferNotice');box.textContent=text;box.className=error?'error':'';
+}
+function transferLock(busy){
+ transferBusy=busy;
+ for(const id of ['transferControls','transferBack','transferReload','transferPreview','transferEdit','transferSave'])
+  $('#'+id).disabled=busy;
+ if(!busy)transferCount();
+}
+function transferFailed(e){
+ transferLock(false);transferPending=null;$('#transferDialog').close();
+ transferMsg(e.message||'処理できませんでした。再読込して進捗を確認してください。',true);
+}
+function transferCount(){
+ const n=transferSelection.filter(r=>r.checked).length;
+ $('#transferCount').textContent=transferSelection.length+'件表示'+(transferAction()?' ・ '+n+'件選択':'');
+ $('#transferAll').checked=n>0 && n===transferSelection.length;
+ $('#transferAll').indeterminate=n>0 && n!==transferSelection.length;
+ $('#transferAll').disabled=!transferSelection.length;
+ $('#transferPreview').disabled=!n||transferBusy;
+ $('#transferSave').disabled=transferBusy||!transferPending||!$('#transferConsent').checked;
+}
+function transferTotals(){
+ const counts=(...keys)=>transferRows.filter(r=>keys.includes(r.stage)).length;
+ const list=transferAction()==='invite'?
+  [['案内可能',transferRows.length],['会費',transferRows.filter(r=>r.kind==='会費').length],
+   ['ロッカー',transferRows.filter(r=>r.kind==='ロッカー').length],['対象メール',new Set(transferRows.map(r=>r.email)).size]]:
+  [['移行台帳',transferRows.length],['案内準備・登録待ち',counts('案内準備中','送信枠待ち','登録待ち')],
+   ['切替待ち',counts('切替待ち'),'good'],['初回待ち',counts('初回待ち')],['決済実績あり',counts('決済実績あり')],
+   ['要確認・期限切れ',counts('要確認','期限切れ'),'attention'],['停止済み',counts('停止済み')]];
+ const box=$('#transferTotals');box.replaceChildren();
+ for(const [label,value,cls] of list){
+  const cell=document.createElement('span'),n=document.createElement('b');n.textContent=value;
+  cell.append(label,n);cell.className=cls||'';box.append(cell);
+ }
+}
+function transferPlan(cell,r){
+ if(r.kind==='ロッカー'){cell.textContent='固定月額';r.plan='fixed';return}
+ const input=document.createElement('select');
+ input.setAttribute('aria-label','契約 '+r.id+' のプラン');
+ input.add(new Option('プランを選択',''));
+ input.add(new Option('固定月額','fixed'));
+ input.add(new Option('キャンペーンレギュラー','campaign'));
+ input.value=r.plan||'';cell.append(input);
+ const fields=document.createElement('div');cell.append(fields);
+ for(const [label,type,key] of [['当初契約日','date','created'],['長期料金開始月','month','loyalty']]){
+  const l=document.createElement('label'),f=document.createElement('input');
+  f.type=type;f.value=r[key]||'';f.oninput=()=>{r[key]=f.value};
+  l.append(label,f);fields.append(l);
+ }
+ input.onchange=()=>{r.plan=input.value;fields.hidden=r.plan!=='campaign'};input.onchange();
+}
+function transferList(){
+ const action=transferAction(),invite=action==='invite',q=$('#transferSearch').value.trim().toLowerCase();
+ const product=$('#transferProduct').value,stage=$('#transferStage').value;
+ transferSelection=transferRows.filter(r=>(!action||invite||r.actions.includes(action)) &&
+  (!product||product===r.kind) && (action||!stage||stage===r.stage) && (!q||[r.email,r.id].some(v=>v?.includes(q))));
+ // A filter change clears every selection, including rows no longer visible.
+ for(const r of transferRows)r.checked=false;
+ const body=$('#transferRows');body.replaceChildren();$('#transferScroll').scrollTop=0;
+ for(const r of transferSelection){
+  const tr=body.insertRow(),select=tr.insertCell();
+  if(['要確認','期限切れ'].includes(r.stage))tr.className='warn';
+  if(action){
+   const cb=document.createElement('input');cb.type='checkbox';cb.setAttribute('aria-label','契約 '+r.id+' を選択');
+   cb.onchange=()=>{r.checked=cb.checked;transferCount()};select.append(cb);
+  }
+  tr.insertCell().textContent=(invite?'案内可能':r.stage)+'\n'+r.line+' 行目';
+  tr.insertCell().textContent=r.id?r.kind+'　'+r.id+'\n'+r.email:'―';
+  const terms=tr.insertCell();
+  if(invite)transferPlan(terms,r);
+  else terms.textContent=[r.plan,r.loyalty?'長期 '+r.loyalty+'〜':'',r.stage==='決済実績あり'?'次回 '+r.due+'\n'+transferMoney(r.amount):''].filter(Boolean).join('\n');
+  tr.insertCell().textContent=r.first?r.first+'\n'+transferMoney(r.price):'―';
+  tr.insertCell().textContent=invite?'支払済み '+r.through+' まで\n'+r.service+' 分から':
+    [r.note,r.sent?'案内 '+r.sent+(r.attempt>1?'（'+r.attempt+'回目）':''):'',
+     r.registered?'登録 '+r.registered:'',r.stop?'停止確認 '+r.stop:''].filter(Boolean).join('\n')||'―';
+ }
+ transferCount();
+}
+function transferMode(){
+ const action=transferAction(),invite=action==='invite';
+ $('#transferFiles').hidden=action!=='activate';$('#transferFiles').open=action==='activate';
+ $('#transferAll').hidden=!action;$('#transferActions').hidden=!action;
+ $('#stageLabel').hidden=!!action;$('#transferStage').value='';
+ $('#transferProduct').value='';$('#transferSearch').value='';
+ $('#stepHeading').textContent=invite?'利用月':'案内・登録';
+ $('#termsHeading').textContent=invite?'適用プラン':'契約条件';
+ const guide={
+  invite:'会費は契約ごとにプランを選択してください。長期料金開始月には過去の休会を反映します。ロッカーは固定月額です。',
+  activate:'切替待ちの契約だけを表示します。月額パンダの停止は担当者が行います。承認後は初回予定日から自動決済されます。',
+  reissue:'有効期限が切れた未登録の契約だけに、新しい登録用リンクを発行します。',
+  cancel:'切替前の案内と自動決済を停止します。送信済みのリンクは有効期限まで開けます。月額パンダの状態は変わりません。'
+ };
+ transferMsg(guide[action]||'「切替待ち」はカード登録と同意が完了した契約です。旧請求の停止確認と切替承認が済むまで決済しません。');
+ $('#transferGuidance').textContent=invite?'予約後、定期処理がメールを送信します。現時点で旧請求を止めないでください。':'選択した契約だけが対象です。絞り込みを変えると選択は解除されます。';
+ transferList();
+}
+function openTransfers(invite=false,message=''){
+ if(transferBusy)return;
+ $('#preflight').hidden=true;$('#transfers').hidden=false;
+ $('#transferTitle').textContent=invite?'カード再登録案内の準備':'カード再登録・切替管理';
+ $('#transferBack').textContent=invite?'下書きに戻る':'移行前チェックに戻る';
+ $('#transferAction').value=invite?'invite':'';
+ $('#transferAction').parentElement.hidden=invite;$('#transferReload').hidden=invite;
+ for(const f of document.querySelectorAll('#transferFiles input'))f.value='';
+ $('#transferRows').replaceChildren();$('#transferTotals').replaceChildren();
+ transferRows=[];transferSelection=[];transferPending=null;
+ transferMode();
+ if(invite){
+  $('#transferEnv').textContent='TFG　／　'+draftView.asOf+' 基準';$('#transferEnv').className='';
+  transferRows=draftView.items.filter(r=>r.canInvite).map(r=>({...r}));
+  transferTotals();transferList();return;
+ }
+ transferLock(true);transferMsg('移行台帳を読み込んでいます…');
+ google.script.run.withSuccessHandler(data=>{
+  transferToday=data.today;transferRows=data.items;
+  $('#transferEnv').textContent='TFG　／　'+(data.mode==='live'?'本番':data.mode==='test'?'テスト':'環境未設定')+'　／　'+transferToday;
+  $('#transferEnv').className=data.mode==='live'?'live':'';
+  $('#transferStage').replaceChildren(new Option('すべて',''));
+  for(const stage of new Set(transferRows.map(r=>r.stage)))$('#transferStage').add(new Option(stage,stage));
+  transferLock(false);transferTotals();transferMode();
+  if(message)transferMsg(message);
+  else if(!transferRows.length)transferMsg('移行台帳は空です。移行前チェックで下書きを再点検し、再登録案内を準備してください。');
+ }).withFailureHandler(transferFailed).tfgTransferList();
+}
+async function transferProof(){
+ const data={asOf:transferToday};
+ for(const [id,key,cols] of [['Contracts','allContracts',pandaColumns.members],['History','charges',pandaColumns.history],
+  ['Current','currentBills',billColumns],['Future','futureBills',billColumns]]){
+  const f=$('#proof'+id).files[0];
+  if(!f)throw Error('停止後に取得した4ファイルを指定してください');
+  const raw=new TextDecoder($('#proofEncoding').value,{fatal:true}).decode(await f.arrayBuffer());
+  data[key]=selectCsv(raw,cols,cols===billColumns);
+ }
+ return data;
+}
+$('#transferPreview').onclick=async()=>{
+ if(transferBusy)return;
+ transferLock(true);transferMsg('選択した契約の条件を再照合しています…');
+ try{
+  const action=transferAction();
+  const selected=transferSelection.filter(r=>r.checked).map(r=>{
+   if(action!=='invite')return {id:r.id,line:r.line};
+   if(!r.plan || (r.plan==='campaign' && (!r.created||!r.loyalty)))
+    throw Error('契約 '+r.id+' のプラン・当初契約日・長期料金開始月を確認してください');
+   return {id:r.id,plan:r.plan,created:r.created||'',loyalty:r.loyalty||''};
+  });
+  const data={action,selected};
+  if(action==='invite'){data.source=draftSource;data.draftToken=draftView.token}
+  if(action==='activate')data.files=await transferProof();
+  google.script.run.withSuccessHandler(view=>{
+   transferPending={...data,token:view.token};$('#transferConsent').checked=false;transferLock(false);
+   const live=view.mode==='live',label=transferLabels[action],items=view.items;
+   $('#confirmTitle').textContent=(live?'【本番】':'【テスト】')+label;
+   $('#confirmSummary').textContent=items.length+'契約（'+new Set(items.map(r=>r.email)).size+'名）'+
+    (action==='activate'?'　初回予定額合計 '+transferMoney(items.reduce((sum,r)=>sum+r.price,0)):'');
+   const box=$('#confirmRows');box.replaceChildren();
+   for(const r of items){
+    const tr=box.insertRow();
+    for(const value of [r.email+'\n'+r.id,r.kind+' / '+r.plan+(r.loyalty?'\n長期 '+r.loyalty+'〜':''),r.first,transferMoney(r.price)])
+     tr.insertCell().textContent=value;
+   }
+   $('#transferConsentText').textContent=action==='activate'?'旧請求の停止と対象月を確認し、予定日からの自動決済を承認します。':
+    action==='cancel'?'選択した契約の切替を中止します。旧請求の状況は別途確認します。':
+    '宛先と条件を確認し、定期処理による登録案内メールの送信を予約します。';
+   $('#transferSave').textContent=label;$('#transferDialog').showModal();
+   transferMsg('確認画面の内容を変更するときは、選択内容をもう一度確認してください。');
+  }).withFailureHandler(transferFailed).tfgTransferPreview(data);
+ }catch(e){transferFailed(e)}
+};
+$('#transferConsent').onchange=transferCount;
+$('#transferDialog').oncancel=e=>{if(transferBusy)e.preventDefault()};
+$('#transferDialog').onclose=()=>{transferPending=null};
+$('#transferEdit').onclick=()=>$('#transferDialog').close();
+$('#transferSave').onclick=()=>{
+ if(transferBusy||!transferPending||!$('#transferConsent').checked)return;
+ transferLock(true);
+ google.script.run.withSuccessHandler(data=>{
+  $('#transferDialog').close();transferLock(false);clearResults();
+  const label={activate:'件の切替を承認しました。決済は各契約の予定日からです。',cancel:'件の移行を取り消しました。',
+   invite:'件の再登録案内を予約しました。',reissue:'件の再発行を予約しました。'};
+  openTransfers(false,data.count+label[data.action]);
+ }).withFailureHandler(transferFailed).tfgTransferSave({...transferPending,confirmed:true});
+};
+$('#transferAll').onchange=()=>{
+ const checked=$('#transferAll').checked;
+ for(const r of transferSelection)r.checked=checked;
+ for(const cb of document.querySelectorAll('#transferRows input[type=checkbox]'))cb.checked=checked;
+ transferCount();
+};
+$('#progressOpen').onclick=$('#transferReload').onclick=()=>openTransfers();
+$('#inviteOpen').onclick=()=>openTransfers(true);
+$('#transferAction').onchange=transferMode;
+$('#transferStage').onchange=$('#transferProduct').onchange=$('#transferSearch').oninput=transferList;
+$('#transferBack').onclick=()=>{
+ transferRows=[];transferSelection=[];transferPending=null;
+ $('#transferRows').replaceChildren();$('#confirmRows').replaceChildren();
+ $('#preflight').hidden=false;$('#transfers').hidden=true;
 };
 </script></html>

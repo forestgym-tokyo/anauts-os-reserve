@@ -41,7 +41,7 @@ function tfgCoverageSource_(input,contractCols,contracts,charges) {
       if (!tfgValidDate_(due) || (field==='currentBills'?due.slice(0,7)!==month:due.slice(0,7)<=month))
         throw Error('基準日と「今月決済」「来月以降」の対象月を確認してください');
       if (!/^(0|[1-9]\d{0,7})$/.test(value)) throw Error('請求一覧の決済金額を確認してください');
-      if (c.kind==='単発') {singles++;continue;}
+      if (c.kind==='単発') {singles++;c.hasBill=true;continue;}
       const bank=method==='口座振替',card=method==='クレジットカード';
       const mismatch=!tfgCutoverName_(name) || tfgCutoverName_(name)!==tfgCutoverName_(c.name) ||
         tfgCutoverName_(item)!==c.item;

@@ -173,6 +173,14 @@ function stripeTourOffer_(address,p,index) {
 function stripeStep_(s, today, api, notify) {
   const key = 'anauts-' + s.id + '-' + s.due;
   if (s.stop && !s.intent) return 'stopped';
+  if (s.migration && !s.stop) {
+    if (s.migration.activatedAt) {
+      if (!tfgTransferApproved_(s)) return 'review';
+    } else {
+      if (s.intent || s.due<=today) return 'review';
+      if (s.method) return s.consentChecked?'registered':'review';
+    }
+  }
   if (!s.customer) {
     s.customer = api('customers', {email:s.email}, key + '-customer').id;
     return 'setup';
@@ -188,18 +196,34 @@ function stripeStep_(s, today, api, notify) {
       success_url:s.returnUrl, cancel_url:s.returnUrl,
       'consent_collection[terms_of_service]':'required',
       'custom_text[terms_of_service_acceptance][message]':s.terms
-    }, key + '-setup');
+    }, key + '-setup' + (s.migration?'-'+s.migration.attempt:''));
     s.session = session.id;
     s.url = session.url;
     return 'invite';
   }
   if (!s.method) {
     const session = api('checkout/sessions/' + s.session + '?expand[]=setup_intent');
-    if (session.status === 'expired' || today > s.due) return 'expired';
+    if (session.status === 'expired' || today > s.due) {
+      if (s.migration && session.status==='expired' && session.customer===s.customer) {
+        s.migration.expiredSession=s.session;
+        delete s.url;
+      }
+      return 'expired';
+    }
+    if (s.migration && (session.customer!==s.customer || !['open','complete'].includes(session.status)))
+      return 'review';
     if (session.status !== 'complete') {
       if (!s.sent) {
-        notify(s.email, '継続課金のカード登録', s.terms + '\n' + s.url);
+        const label=s.product==='LOCKER'?'プライベートロッカー':'会費';
+        const subject=s.migration?'TFG '+label+'｜カード再登録のお願い':'継続課金のカード登録';
+        const intro=s.migration?'決済サービスの切替に伴い、'+label+'のカード登録をお願いします。登録時の決済はありません。旧請求の停止確認後に切り替えます。\n':'';
+        notify(s.email,subject,intro+s.terms+'\n'+s.url);
         s.sent = true;
+        if (s.migration) s.migration.sentOn=today;
+      } else if (s.migration) {
+        // Check once on the next tick, then hourly. Hundreds of open links
+        // must not use up the URL Fetch quota needed for scheduled payments.
+        s.migration.nextPoll=Date.now()+3600000;
       }
       return 'waiting';
     }
@@ -210,6 +234,12 @@ function stripeStep_(s, today, api, notify) {
     s.method = setup.payment_method;
     s.consentChecked = new Date().toISOString();
     delete s.url;
+    if (s.migration) {
+      delete s.migration.nextPoll;
+      s.migration.registeredOn=today;
+      s.migration.registration=tfgTransferRegistration_(s);
+      return 'registered';
+    }
     return 'active';
   }
   if (!s.intent) {
@@ -314,7 +344,7 @@ function runAnautsRecurring_() {
     const count = rows.length - 1;
     const agreements=stripeAgreementIndex_(rows);
     const testEmail=p.getProperty('ANAUTS_STRIPE_TEST_EMAIL');
-    let master,drafts;
+    let master,drafts,transferMembers,invitesLeft,remainingMail;
     const cursor = Number(p.getProperty('ANAUTS_CURSOR') || 0);
     for (let n = 0; n < count; n++) {
       const i = (cursor + n) % count + 1;
@@ -331,11 +361,19 @@ function runAnautsRecurring_() {
         let s = json && JSON.parse(json);
         const mode = p.getProperty('ANAUTS_STRIPE_MODE');
         if (command!=='STOP' && (!['MEMBERSHIP','LOCKER'].includes(product) ||
-            (product==='LOCKER' && command!=='START'))) throw Error('Invalid product');
+            (product==='LOCKER' && !['START','MIGRATE'].includes(command)))) throw Error('Invalid product');
         if (command!=='STOP' && !email) throw Error('Invalid email');
         // A Panda review reserves only its own email + product. Never
         // interfere with STOP, existing installments, or pending intents.
-        if (command!=='STOP' && !s?.method && !s?.intent) {
+        if (command!=='STOP' && (command==='MIGRATE' || s?.migration)) {
+          if (command!=='MIGRATE' || !s?.migration) throw Error('Transfer changed');
+          if (!s.receipts.length && !drafts) drafts=tfgDraftRead_(book);
+          tfgTransferBound_(s,rows[i],drafts);
+          if (!s.migration.activatedAt && s.method && !s.intent) {
+            if (status!=='registered' || error) output.setValues([['registered',json,'']]);
+            continue;
+          }
+        } else if (command!=='STOP' && !s?.method && !s?.intent) {
           if (!drafts) drafts=tfgDraftRead_(book);
           if (tfgDraftReserved_(drafts,email,product)) throw Error('Panda draft');
         }
@@ -378,7 +416,7 @@ function runAnautsRecurring_() {
           output.setValues([['setup',JSON.stringify(s),'']]);
           SpreadsheetApp.flush();
         }
-        const expected=s.schedule?.initial ? 'ENROLL' : s.rateReview ? 'TRANSFER' : 'START';
+        const expected=s.migration?'MIGRATE':s.schedule?.initial ? 'ENROLL' : s.rateReview ? 'TRANSFER' : 'START';
         if (command!=='STOP' && stripeEmail_(s.email)!==email) throw Error('Email changed');
         if (s.mode !== mode || ![expected,'STOP'].includes(command) ||
             (command!=='STOP' && product!==(s.product||'MEMBERSHIP')))
@@ -395,6 +433,25 @@ function runAnautsRecurring_() {
             (status === 'rateReady' && s.due > today) ||
             (status === 'active' && s.due > today && (!rates.length ||
               !tfgRevisionDue_(s,rates,today))))) continue;
+        const firstTransfer=!s.stop && s.migration && !s.receipts.length;
+        if (firstTransfer && !s.intent) {
+          if (status==='waiting' && s.sent && !s.method && s.due>today && s.migration.nextPoll>Date.now()) continue;
+          if (!s.method && !s.sent && s.due>today) {
+            // Reserve quota for links already issued on a previous tick.
+            if (invitesLeft===undefined) {
+              remainingMail=MailApp.getRemainingDailyQuota();
+              invitesLeft=remainingMail-rows.filter(r=>r[4]==='MIGRATE' && r[5]==='invite').length;
+            }
+            if (s.session ? remainingMail<=0 : invitesLeft<=0) {
+              if (status!=='quota' || error) output.setValues([['quota',json,'']]);
+              continue;
+            }
+            if (s.session) remainingMail--;
+            else if (s.customer) invitesLeft--;
+          }
+          if (!transferMembers) transferMembers=tfgTransferMembers_(p,today);
+          if (!transferMembers.get(email)) throw Error('Transfer member');
+        }
         if (!s.stop && !s.intent && !master) master=stripeMasterIndex_(p);
         if (!s.stop && !s.intent && (stripeConflict_(rows,i,email,product,agreements) || !stripeTfgActive_(s,p,master))) {
           output.setValues([['hold',JSON.stringify(s),'メール・同種契約の重複・在籍状態・支払方法を確認してください']]);
@@ -410,6 +467,10 @@ function runAnautsRecurring_() {
           if (current[4]!==command || current[5]!==status || current[6]!==json ||
               (current[8]||'MEMBERSHIP')!==product || stripeConflict_(fresh,i,email,product))
             throw Error('Stopped');
+          if (firstTransfer) {
+            tfgTransferBound_(s,current,tfgDraftRead_(book));
+            if (!tfgTransferMembers_(p,today).get(email)) throw Error('Transfer member');
+          }
           if (p.getProperty('ANAUTS_STRIPE_MODE')!==mode ||
               !stripeRecipientAllowed_(mode,email,p.getProperty('ANAUTS_STRIPE_TEST_EMAIL')))
             throw Error('Email recipient mismatch');
@@ -430,6 +491,8 @@ function runAnautsRecurring_() {
       } catch (e) {
         const messages={
           'Panda draft':'月額パンダの移行下書きがあります。二重登録を防ぐため案内を保留しました',
+          'Transfer changed':'移行承認・元の下書き・初回条件を確認してください',
+          'Transfer member':'会員状態・未払金・休退会届を確認してください',
           'Unbound draft':'旧形式の下書きです。B列の登録メールを確認し、IMPORT で再読込してください',
           'Invalid email':'B列に登録メールアドレスを入力してください',
           'Email changed':'契約時のメールと異なります。本人確認が必要です',

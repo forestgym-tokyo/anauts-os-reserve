@@ -33,7 +33,7 @@ test("validated login bootstrap is reused only for the same Firebase user", () =
     },
     state: {
       idToken: jwt("uid-1"),
-      authUser: { staff_code: "STAFF1", permission: "STAFF" },
+      authUser: { staff_code: "STAFF1", permission: "STAFF", tfg_payment_book: "synthetic_private_book_123456" },
       staffScheduleBootstrapDate: "2026-09-20",
       staffScheduleDate: "2026-09-20",
       staffScheduleBootstrapError: "",
@@ -44,6 +44,7 @@ test("validated login bootstrap is reused only for the same Firebase user", () =
   vm.createContext(context);
   vm.runInContext(`${source};saveAuthBootstrapCache_();result=readAuthBootstrapCache_();`, context);
   assert.equal(context.result.profile.staff_code, "STAFF1");
+  assert.equal(context.result.profile.tfg_payment_book, undefined);
 
   context.state.idToken = jwt("uid-2");
   vm.runInContext("result=readAuthBootstrapCache_();", context);
