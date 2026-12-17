@@ -18,6 +18,16 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 #options{max-height:160px;overflow:auto}#options label{display:block;font-size:13px;overflow-wrap:anywhere;cursor:pointer}
 #options label+label{border-top:1px solid #dee7ed;padding-top:6px}
 #options small{display:block;padding-left:23px}#options input{accent-color:#006d60;vertical-align:middle}
+#openAudit,#backToList{background:#fff;color:#00665b;border:1px solid #8ab9b3;padding:6px 12px}
+#auditPanel{margin-top:14px}#auditPanel header{display:flex;justify-content:space-between;align-items:center}
+#auditPanel h3{margin:0}#auditPanel .line{margin:8px 0}
+#totals{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:9px 0}
+#totals span{background:#eef4f6;border-radius:6px;padding:7px 10px;display:flex;align-items:center;justify-content:space-between}
+#totals span:first-child{background:#fff0df;color:#874107}#totals b{font-size:18px}
+#auditScroll{max-height:calc(100vh - 244px);min-height:200px;overflow:auto}#auditScroll table{table-layout:fixed}
+#auditScroll td{white-space:pre-line;overflow-wrap:anywhere;vertical-align:top;line-height:1.55;padding:8px 6px}
+#auditScroll td:first-child{font-weight:600}#auditScroll .urgent td:first-child{color:#954500}
+#auditNote{display:block;margin:6px 0}#auditScroll th{white-space:normal}#auditScroll tr:last-child td{border-bottom:0}
 [hidden]{display:none!important}
 </style>
 <form>
@@ -32,6 +42,7 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 <fieldset id="history"><legend>全期間決済明細CSV</legend><input type="file" required accept=".csv"><div></div></fieldset></div>
 <small id="info"></small>
 </form>
+<section id="mainResults">
 <p id="summary" role="status">照合のみ。請求・通知・台帳への書き込みはありません。口座振替は月額パンダで継続します。</p>
 <section id="checks" hidden>
 <div class="line"><h3>メール重複の確認</h3><small>今回の移行照合だけに反映します。マスターの重複が解消するまで決済は保留です。</small></div>
@@ -43,8 +54,26 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 <label id="filterBox">判定<select id="filter"></select></label>
 <label>検索<input type="search" id="search" placeholder="メール・契約番号・理由"></label>
 <small id="count"></small>
+<button type="button" id="openAudit" hidden>切替前点検を開く</button>
 </div>
 <div id="scroll"><table></table></div>
+</section>
+<section id="auditPanel" hidden>
+<header><h3>カード継続契約の切替前点検</h3><button type="button" id="backToList">契約一覧に戻る</button></header>
+<div id="totals"></div>
+<small id="auditNote"></small>
+<div class="line">
+<label>点検区分<select id="auditTier"></select></label>
+<label>検索<input id="auditSearch" type="search" placeholder="メール・契約番号・理由"></label>
+<small id="auditCount" role="status"></small>
+<button type="button" id="auditExport">表示分の確認用CSV</button>
+</div>
+<div id="auditScroll"><table>
+<colgroup><col style="width:13%"><col style="width:23%"><col style="width:14%"><col style="width:34%"><col style="width:16%"></colgroup>
+<thead><tr><th>区分・契約</th><th>メール・商品</th><th>次回予定日</th><th>確認事項と照合結果</th><th>直近3回の実績</th></tr></thead>
+<tbody id="auditRows"></tbody></table></div>
+<small>実績は次回予定日の前3か月、各月27日予定分。― は該当するカード入金なし。CSVにはメールを含みます。次回金額・旧請求停止・同意は別途確認してください。</small>
+</section>
 <script>
 const $=s=>document.querySelector(s);
 const labels={members:['メールアドレス','支払方法'],history:['メールアドレス','決済ID','決済日','金額','決済結果']};
@@ -72,7 +101,9 @@ function configure(){
 configure();
 function done(msg,error=false){$('button').disabled=false;$('#summary').className=error?'error':'';$('#summary').textContent=msg}
 function clearResults(){
- serial++;result=[];changes=null;$('table').replaceChildren();$('#filters').hidden=true;
+ serial++;audit=[];shown=[];$('#auditRows').replaceChildren();$('#auditSearch').value='';
+ $('form').hidden=false;$('#auditPanel').hidden=true;$('#mainResults').hidden=false;$('#openAudit').hidden=true;
+ result=[];changes=null;$('table').replaceChildren();$('#filters').hidden=true;
  $('#options').replaceChildren();$('#checks').hidden=true;$('#apply').disabled=true;
  done('照合のみ。請求・通知・台帳への書き込みはありません。');
 }
@@ -127,6 +158,83 @@ function list(){
  }
  $('table').append(body);
 }
+// Keep the address in the local dialog. The server returns only contract
+// references, scheduled dates, amounts, and the reasons for each check.
+let audit=[],shown=[],auditDate='';
+const tiers=['優先確認','移行保留','個別照合','直近3回一致'];
+function auditText(r){
+ const lines=[r.reason,...r.flags].filter(Boolean);
+ const yen=n=>n==null?'未確認':n.toLocaleString('ja-JP')+'円';
+ const first=r.initial;
+ if(first){
+  if(first.id){
+   const detail=first.expected!=null?' ／ 台帳 '+yen(first.expected):'';
+   lines.push('初月 '+first.id+'　'+yen(first.actual)+(first.sameDay?' ＋ 同日会費 '+yen(first.sameDay):'')+detail);
+  }
+  if(first.note==='初月金額差' && first.delta)lines.push('実績と台帳の差 '+(first.delta>0?'＋':'−')+yen(Math.abs(first.delta)));
+  if(!lines.includes(first.note))lines.push(first.note);
+ }
+ for(const f of r.leave?.forms||[])lines.push('届出 '+f.start+'〜'+f.end+'　復会分 '+f.resume);
+ for(const p of r.leave?.periods||[])lines.push('休会費 '+p.id+'　'+p.day+'予定分 '+yen(p.amount)+'（'+p.months+'か月）');
+ if(r.leave?.overlap.length)lines.push('重複の可能性 '+r.leave.overlap.join('・'));
+ if(r.refunds||r.failed)lines.push('返金日あり '+r.refunds+'件 ／ 失敗 '+r.failed+'件');
+ return lines.join('\n')||'3回とも予定日に同額の入金';
+}
+function auditCsv(rows,date){
+ const titles=['基準日','月額パンダ契約番号','契約メール','商品区分','事前照合の判定','点検区分','月額パンダ次回予定日','確認事項',
+   ...[1,2,3].flatMap(n=>['予定日'+n,'実行日'+n,'成功件数'+n,'実績額'+n]),
+   '初月契約番号','初月決済日','初月実績額','初月台帳額','同日会費','支払済み利用月（確認欄）','旧請求停止（確認欄）','切替日（確認欄）','契約月額（確認欄）','担当者メモ'];
+ const records=rows.map(r=>[date,r.id,r.email,r.kind,r.review,r.tier,r.next,auditText(r).replace(/\n/g,' ／ '),
+   ...r.recent.flatMap(m=>[m.due,m.paid,m.count,m.amount]),r.initial?.id,r.initial?.paid,r.initial?.actual,r.initial?.expected,r.initial?.sameDay,
+   '','','','','']);
+ const quote=v=>{
+  const raw=String(v??'');
+  const safe=/^[\s\u0000-\u001F]*[=+\-@＝＋－＠]/.test(raw)?"'"+raw:raw;
+  return '"'+safe.replace(/"/g,'""')+'"';
+ };
+ return '\uFEFF'+[titles,...records].map(r=>r.map(quote).join(',')).join('\r\n')+'\r\n';
+}
+function setupAudit(data,emails){
+ auditDate=$('#asof').value;
+ audit=(data.audit||[]).map(r=>({...r,email:emails.get(r.id)||''})).sort((a,b)=>
+  tiers.indexOf(a.tier)-tiers.indexOf(b.tier)||a.next.localeCompare(b.next)||a.id.localeCompare(b.id));
+ $('#openAudit').hidden=!audit.length;$('#openAudit').disabled=false;
+ $('#auditTier').replaceChildren(new Option('全件',''));
+ $('#totals').replaceChildren();
+ for(const tier of tiers){
+  const n=audit.filter(r=>r.tier===tier).length;
+  const cell=document.createElement('span'),number=document.createElement('b');
+  number.textContent=n+'件';cell.append(tier,number);$('#totals').append(cell);
+  if(n)$('#auditTier').add(new Option(tier,tier));
+ }
+ $('#auditTier').value=audit.some(r=>r.tier==='優先確認')?'優先確認':'';
+ $('#auditNote').textContent=auditDate+' 基準　'+audit.length+' 契約　'+
+  (data.leaveChecked?'休会届を照合':'休会届は未照合')+' ／ '+(data.withdrawalsChecked?'退会申請を照合':'退会申請は未照合')+
+  '。点検結果は請求の承認を意味しません。';
+}
+function listAudit(){
+ const tier=$('#auditTier').value,key=$('#auditSearch').value.trim().toLowerCase();
+ shown=audit.filter(r=>(!tier||tier===r.tier)&&(!key||[r.email,r.kind,r.id,r.next,auditText(r)].some(v=>v.toLowerCase().includes(key))));
+ $('#auditCount').textContent=shown.length+' 件';$('#auditExport').disabled=!shown.length;
+ const body=$('#auditRows');body.replaceChildren();$('#auditScroll').scrollTop=0;
+ for(const r of shown){
+  const tr=body.insertRow();
+  if(r.tier==='優先確認')tr.className='urgent';
+  const lines=r.recent.map(m=>m.due.slice(2,7).replace('-','/')+'　'+
+    (m.count>1?'複数':m.amount==null?'―':m.amount.toLocaleString('ja-JP')+'円')).join('\n');
+  for(const v of [r.tier+'\n'+r.id,r.email+'\n'+r.kind,r.next,auditText(r),lines])tr.insertCell().textContent=v;
+ }
+}
+$('#openAudit').onclick=()=>{$('form').hidden=true;$('#mainResults').hidden=true;$('#auditPanel').hidden=false;listAudit()};
+$('#backToList').onclick=()=>{$('form').hidden=false;$('#auditPanel').hidden=true;$('#mainResults').hidden=false};
+$('#auditSearch').oninput=listAudit;$('#auditTier').onchange=listAudit;
+$('#auditExport').onclick=()=>{
+ if(!shown.length)return;
+ const link=document.createElement('a');
+ link.href=URL.createObjectURL(new Blob([auditCsv(shown,auditDate)],{type:'text/csv;charset=utf-8'}));
+ link.download='TFG_切替前点検_'+auditDate+'_'+shown.length+'件.csv';
+ link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+};
 function overlap(row){return /メール重複|同種の継続契約重複|口座振替と同種契約|重複確認済/.test(row[2])}
 function showChecks(proposals,emails){
  const options=$('#options');
@@ -143,6 +251,7 @@ function showChecks(proposals,emails){
 }
 $('#options').onchange=()=>{
  $('#apply').disabled=!Array.from(document.querySelectorAll('#options input')).some(el=>el.checked!==el.defaultChecked);
+ $('#openAudit').disabled=!$('#apply').disabled;
 };
 $('#view').onchange=()=>{$('#search').value='';list()};
 $('#filter').onchange=list;$('#search').oninput=list;
@@ -151,9 +260,12 @@ function render(data,emails){
  // Show the address already in the local CSV. Differences stay anonymous.
  if(c){
   showChecks(data.proposals||[],emails);
+  setupAudit(data,emails);
+  const urgent=new Set(audit.filter(r=>r.tier==='優先確認').map(r=>r.id));
   result=result.map(row=>{
    const copy=row.slice();
    if(row[5]==='重複確認済（移行照合のみ）')copy[2]=row[5];
+   if(urgent.has(row[0]))copy[2]=['切替前に優先確認',copy[2]].filter(Boolean).join('・');
    copy[5]=emails.get(row[0])||'';
    return copy;
   });
@@ -174,6 +286,7 @@ function render(data,emails){
   '\n契約 '+c.contracts+' 件中、履歴あり '+c.matched+' 件　決済 '+c.charges+' 件（成功 '+c.paid+' ／ 失敗 '+c.failed+' ／ 返金日あり '+c.refunded+'）'+
   '\n基準日以降のカード継続 '+c.upcoming+' 件（会費 '+c.membership+' ／ ロッカー '+c.locker+' ／ 継続休会 '+c.pause+'）　復会日不一致 '+c.pauseConflict+' 件'+
   '\n移行候補 '+a.candidates+' 契約（'+a.members+' 名）　保留 '+a.held+' 契約（うち本人照合 '+a.identity+' 件・メール重複 '+a.duplicates+' 件）'+
+  (audit.some(r=>r.tier==='優先確認')?'\n切替前に優先確認 '+audit.filter(r=>r.tier==='優先確認').length+' 件（移行候補を含む）。「切替前点検を開く」で確認してください。':'')+
   (related?'\n重複関連　移行照合に反映 '+a.applied+' 件　口座振替を含む同種契約 '+a.bankGroups+' 組（判定で絞り込み）':'')+
   (changes===null?'':'\n前回との差分 '+changes.length+' 件　「表示」で決済日の変更や一覧への追加・削除を確認できます。')+
   '\n一覧外の履歴 '+c.orphanContracts+' 契約・'+c.unmatched+' 件。'+(data.withdrawalsChecked?'':'退会申請は未照合です。')+'実績額は次回請求額を保証しません。':

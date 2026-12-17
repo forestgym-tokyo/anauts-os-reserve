@@ -202,7 +202,7 @@ function tfgPandaDuplicate_(c,records,initials,history,changed,asOf) {
   return {token,id:c.id,initial:first.id,paid:paid.executed,selected,other};
 }
 
-function tfgPandaCompare_(contracts,charges,master,ledger,asOf,withdrawals=new Map(),previous=null,decisions=[]) {
+function tfgPandaCompare_(contracts,charges,master,ledger,asOf,withdrawals=new Map(),previous=null,decisions=[],requests=null) {
   if (!tfgValidDate_(asOf) || !contracts.length || !charges.length) throw Error('基準日とCSVを確認してください');
   const norm=v=>String(v||'').normalize('NFKC').replace(/\s/g,'');
   const validId=v=>/^[0-9]+$/.test(v);
@@ -261,9 +261,10 @@ function tfgPandaCompare_(contracts,charges,master,ledger,asOf,withdrawals=new M
     }
     return {id,identity,name,start,end,next,active,...data};
   });
-  const initials=new Map(),recurring=new Map(),overlaps=new Map();
+  const initials=new Map(),pauseFees=new Map(),recurring=new Map(),overlaps=new Map();
   for (const c of source) {
     if (!c.identity) continue;
+    if (c.kind==='単発' && c.pauseMonths) group(pauseFees,c.identity,c);
     if (c.kind==='単発' && /^初月日割り?会費$/.test(c.item)) group(initials,c.identity,c);
     if (['会費','ロッカー','継続休会'].includes(c.kind)) group(recurring,c.identity+'\n'+c.kind,c);
   }
@@ -276,6 +277,7 @@ function tfgPandaCompare_(contracts,charges,master,ledger,asOf,withdrawals=new M
   for (const [id,events] of history) {
     if (!ids.has(id)) {counts.unmatched+=events.length;counts.orphanContracts++;}
   }
+  const audit=[];
   const result=source.map(c=>{
     const events=history.get(c.id)||[];
     if (events.length) counts.matched++;
@@ -357,7 +359,9 @@ function tfgPandaCompare_(contracts,charges,master,ledger,asOf,withdrawals=new M
       if (/口座振替|口振/.test(method)) issues.push('マスター口座振替');
     }
     if (!issues.length) candidateEmails.add(c.identity);
-    return row(issues.length?'要確認':'カード移行候補',match);
+    const checked=row(issues.length?'要確認':'カード移行候補',match);
+    audit.push(tfgCutoverCheck_(c,checked,{history,initials,pauseFees,requests},records,asOf));
+    return checked;
   });
   if (pending.size) throw Error('重複確認の対象が変わりました。再度、事前照合してください');
   const active=result.filter(r=>r[4]>=asOf && tfgValidDate_(r[4]) &&
@@ -366,7 +370,7 @@ function tfgPandaCompare_(contracts,charges,master,ledger,asOf,withdrawals=new M
   const review={bankGroups,applied:proposals.filter(v=>v.applied).length,identity:active.filter(r=>!r[5]).length,held:active.length-candidates.length,
     duplicates:active.filter(r=>r[2].includes('メール重複')).length,
     candidates:candidates.length,members:candidateEmails.size};
-  return {result,counts,review,changes,proposals,unmatched:counts.unmatched};
+  return {result,counts,review,changes,proposals,audit,leaveChecked:!!requests,unmatched:counts.unmatched};
 }
 
 function tfgPandaPreview(input) {
@@ -383,7 +387,7 @@ function tfgPandaPreview(input) {
   const previous=input.previous?tfgMigrationRows_(input.previous,contractCols):null;
   const charges=tfgMigrationRows_(input.charges,['請求番号','会員','契約番号','商品','支払い方法','金額','決済予定日','決済実行日','結果','返金日']);
   if (!requests && input.decisions?.length) throw Error('退会申請を照合できないため重複の選択は保留します');
-  const report=tfgPandaCompare_(contracts,charges,master,tfgMigrationLedger_(ledger),input.asOf,withdrawals,previous,input.decisions);
+  const report=tfgPandaCompare_(contracts,charges,master,tfgMigrationLedger_(ledger),input.asOf,withdrawals,previous,input.decisions,tfgLeaveIndex_(p));
   if (!requests) report.proposals=[];
   report.withdrawalsChecked=!!requests;
   return report;

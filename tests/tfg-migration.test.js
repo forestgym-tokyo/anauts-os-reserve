@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const ctx={};
-for(const file of ['97_StripeRecurring.gs','TfgMigration.gs'])
+for(const file of ['97_StripeRecurring.gs','TfgMigration.gs','TfgCutover.gs'])
   require('vm').runInNewContext(require('fs').readFileSync('gas/'+file,'utf8'),ctx);
 const user=['sample@example.org','カード'];
 const paid=[' SAMPLE@EXAMPLE.ORG ','txn1','2027-02-27','1,650','成功'];
@@ -349,4 +349,110 @@ test('old and new debit contracts with the same email stay on Panda, their issue
   const locker=source('321','プライベートロッカー','2026-12-27','口座振替');
   assert.equal(preflight([source(),locker]).review.bankGroups,0);
   assert.equal(preflight([source(),locker]).review.candidates,1);
+});
+
+function cycleEvent(id,bill,due,amount='4950',productName=product) {
+  const event=charge(id,productName,String(bill));
+  event[5]=amount;event[6]=event[7]=due;
+  return event;
+}
+const threePeriods=()=>['09','10','11'].map((m,i)=>cycleEvent('100',200+i,'2026-'+m+'-27'));
+test('cutover audits only future card agreements and compares the actual three calendar slots',()=>{
+  const report=preflight([source(),source('101',product,'2026-12-27','口座振替'),source('102',product,'2026-11-27')],threePeriods());
+  assert.equal(report.audit.length,1);
+  assert.equal(report.audit[0].tier,'移行保留');
+  assert.equal(report.leaveChecked,false);
+  const clean=preflight(undefined,threePeriods()).audit[0];
+  assert.equal(clean.tier,'直近3回一致');
+  assert.deepEqual(Array.from(clean.recent,m=>m.due),['2026-09-27','2026-10-27','2026-11-27']);
+  const later=preflight([source('100',product,'2027-01-27')],threePeriods()).audit[0];
+  assert.equal(later.tier,'個別照合');
+  assert.equal(later.recent[2].amount,null);
+  const shifted=threePeriods();shifted[1][7]='2026-10-30';
+  assert.ok(preflight(undefined,shifted).audit[0].flags.includes('予定日と実行日が相違'));
+  const raised=threePeriods();raised[2][5]='5940';
+  assert.ok(preflight(undefined,raised).audit[0].flags.includes('月額変動'));
+  const multi=threePeriods();multi.push(cycleEvent('100',500,'2026-10-27'));
+  assert.equal(preflight(undefined,multi).audit[0].tier,'優先確認');
+  multi[3][9]='2026-11-01';
+  const refunded=preflight(undefined,multi).audit[0];
+  assert.equal(refunded.refunds,1);
+  assert.equal(refunded.failed,0);
+  assert.equal(refunded.tier,'移行保留');
+  assert.equal(refunded.recent[1].count,1);
+  const manual=threePeriods();manual[1][4]='手動';
+  assert.equal(preflight(undefined,manual).audit[0].recent[1].count,0);
+  assert.doesNotMatch(JSON.stringify(report.audit),/example.org|試験/);
+});
+test('initial fees require the same holder and payments, separate combined fees from discrepancies',()=>{
+  const item='初月日割会費';
+  const fee=source();fee[3]='2026-09-29';
+  const first=source('102',item,'','クレジット決済（単発決済）');first[3]='2026-09-30';
+  const charge1=cycleEvent('102',330,'2026-09-30','1200',item);
+  const master=[...pandaMaster,'FALSE',{start:'2026-09-30',amount:200}];
+  const run=()=>preflight([fee,first],[charge1,cycleEvent('100',334,'2026-10-27')],[master]).audit[0];
+  assert.equal(run().tier,'優先確認');assert.equal(run().initial.delta,1000);
+  assert.equal(run().initial.bill,'330');
+  charge1[5]='5150';
+  assert.equal(run().initial.note,'翌月会費合算の可能性');
+  charge1[5]='200';assert.equal(run().initial.note,'初月額一致');
+  first[2]='別人';assert.equal(run().initial.actual,undefined);
+  first[2]=pandaName;first[6]='other@example.org';assert.equal(run().initial.actual,undefined);
+  first[6]=pandaMail;charge1[9]='2026-10-13';assert.equal(run().initial.actual,undefined);
+  fee[3]=first[3]='2026-09-26';charge1[6]=charge1[7]='2026-09-27';charge1[9]='';
+  master[5].amount=5150;
+  const combined=preflight([fee,first],[charge1,cycleEvent('100',334,'2026-09-27')],[master]).audit[0];
+  assert.equal(combined.initial.note,'同日の会費と合計一致');
+  assert.equal(combined.initial.sameDay,4950);
+});
+function readLeaves(rows){
+  const calls=[];
+  const data=[['氏名','メール','除外','休会開始','休会月数','休会最終日','休会費'],...rows];
+  const sheet={getLastRow:()=>data.length,getLastColumn:()=>7,getRange:(r,c,h,w)=>{
+    if(r>1)calls.push(c);
+    return {getDisplayValues:()=>data.slice(r-1,r-1+h).map(a=>a.slice(c-1,c-1+w))};
+  }};
+  ctx.SpreadsheetApp={openById:id=>({getSheetByName:n=>n==='シート1'?sheet:null})};
+  const idx=ctx.tfgLeaveIndex_({getProperty:key=>key==='TFG_SUSPENSION_BOOK_ID'?'book':''});
+  assert.deepEqual(calls,[1,2,4,5,6,7]);
+  return idx;
+}
+test('a declared leave overrides neither membership nor the source date and catches an early charge',()=>{
+  const contract=source('100',product,'2027-01-27');
+  const declarations=readLeaves([[pandaName,' TEST@EXAMPLE.ORG ','private','2026年9月','6','休会最終日 / END DATE\n2027年2月28日','3,300']]);
+  const report=ctx.tfgPandaCompare_([contract],[charge()],[pandaMaster],[],asOf,new Map(),null,[],declarations);
+  assert.equal(report.leaveChecked,true);
+  const check=report.audit[0];
+  assert.equal(check.tier,'優先確認');
+  assert.equal(check.leave.forms[0].resume,'2027-02-27');
+  assert.equal(check.leave.forms[0].due,'2026-08-27');
+  assert.equal(check.next,'2027-01-27');
+  assert.equal(report.result[0][4],'2027-01-27');
+  assert.doesNotMatch(JSON.stringify(report),/private|example.org|試験/);
+  assert.equal(ctx.tfgLeaveIndex_({getProperty:()=>''}),null);
+  const invalid=readLeaves([[pandaName,pandaMail,'','2026年9月1日','6','2027年2月27日','3300']]);
+  assert.equal(invalid.get(pandaMail)[0].valid,false);
+});
+test('leave fee windows use the scheduled date, exclude refunded charges and keep lockers independent',()=>{
+  const item='【休会】6ヶ月';
+  const leave=id=>source(id,item,'','クレジット決済（単発決済）');
+  const contracts=[source('100',product,'2027-04-27'),leave('102'),leave('103')];
+  const events=[charge(),cycleEvent('102',250,'2026-06-27','3300',item),cycleEvent('103',251,'2026-10-27','3300',item)];
+  events[2][7]='2026-11-01';
+  const declared=readLeaves([[pandaName,pandaMail,'','2026年11月1日','6','2027年4月30日','3300']]);
+  const check=()=>ctx.tfgPandaCompare_(contracts,events,[pandaMaster],[],asOf,new Map(),null,[],declared).audit[0];
+  assert.equal(check().tier,'優先確認');
+  assert.equal(check().leave.forms[0].matched,true);
+  assert.deepEqual(Array.from(check().leave.overlap),['2026-11','2026-12']);
+  events[1][9]='2026-12-10';
+  assert.equal(check().leave.overlap.length,0);
+  assert.equal(check().tier,'個別照合');
+  contracts[0]=source('100','プライベートロッカー');
+  assert.equal(check().leave,null);
+});
+test('duplicate selection is only a matching preview and cannot clear the cutover restriction',()=>{
+  const d=duplicateSnapshot();
+  const applied=d.compare([d.compare().proposals[0].token]);
+  assert.equal(applied.audit[0].tier,'移行保留');
+  assert.ok(applied.audit[0].flags.includes('マスター重複解消待ち'));
 });

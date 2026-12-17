@@ -2,7 +2,7 @@
 const {chromium}=require('playwright');
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),crypto=require('node:crypto');
 const ctx={};
-for(const f of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration'])vm.runInNewContext(fs.readFileSync('gas/'+f+'.gs','utf8'),ctx);
+for(const f of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover'])vm.runInNewContext(fs.readFileSync('gas/'+f+'.gs','utf8'),ctx);
 let rows=[['member','email','JPY','first_date','command','status','state','error','product']];
 const p={getProperty:k=>({ANAUTS_STRIPE_MODE:'test',ANAUTS_STRIPE_TEST_EMAIL:'sample@example.org',ANAUTS_RETURN_URL:'https://example.org/'})[k]||''};
 const master=[['memberNo','email','status','支払方法','name'],['000001','sample@example.org','ACT','カード','試験会員']];
@@ -144,6 +144,41 @@ assert.equal(JSON.stringify({master,rows}),unchanged);
 await page.fill('#asof','2026-12-18');
 assert.equal(await page.isVisible('#checks'),false);
 console.log('duplicate review is reversible, preview-only, and separates bank contracts OK');
+master.push(['','calm@example.org','ACT','カード','架空会員','2026-09-04','','登録済','FALSE'],
+ ['','fee@example.org','ACT','カード','テスト会員','2026-12-18','1420','登録済','FALSE']);
+await page.fill('#asof','2026-12-17');
+await upload('members','契約番号,商品,名前,開始日,終了日,次回決済日,メールアドレス\n'+
+ '701,レギュラー会員 - クレジット決済,架空会員,2026-06-01,,2026-12-27,calm@example.org\n'+
+ '702,レギュラー会員 - クレジット決済,テスト会員,2026-12-08,,2026-12-27,fee@example.org\n'+
+ '703,初月日割会費 - クレジット決済（単発決済）,テスト会員,2026-12-08,,,fee@example.org\n'+
+ '704,プライベートロッカー - クレジット決済,架空会員,2026-11-01,,2026-12-27,calm@example.org\n'+
+ '705,レギュラー会員 - クレジット決済,確認会員,2026-10-01,,2026-12-27,unmatched@example.org');
+await upload('history','請求番号,会員,契約番号,商品,支払い方法,金額,決済予定日,決済実行日,結果,返金日\n'+
+ ['09','10','11'].map((m,i)=>(i+1)+',架空会員,701,レギュラー会員,クレジットカード,4950,2026-'+m+'-27,2026-'+m+'-27,成功,\n').join('')+
+ '4,テスト会員,703,初月日割会費,クレジットカード,2520,2026-12-09,2026-12-09,成功,\n'+
+ '5,架空会員,704,プライベートロッカー,クレジットカード,1100,2026-11-27,2026-11-27,成功,');
+await page.click('form button');await page.click('#openAudit');
+assert.match(await page.innerText('#auditNote'),/4 契約.*休会届は未照合/);
+assert.equal(await page.locator('#auditRows tr').count(),1);
+assert.match(await page.innerText('#auditRows'),/初月金額差/);
+await page.selectOption('#auditTier','');
+assert.equal(await page.locator('#auditRows tr').count(),4);
+await page.fill('#auditSearch','CALM@');assert.equal(await page.locator('#auditRows tr').count(),2);
+await page.selectOption('#auditTier','直近3回一致');
+assert.equal(await page.locator('#auditRows tr').count(),1);
+const [download]=await Promise.all([page.waitForEvent('download'),page.click('#auditExport')]);
+const csv=fs.readFileSync(await download.path(),'utf8');
+assert.equal(csv.charCodeAt(0),0xfeff);
+assert.equal(csv.trim().split('\r\n').length,2);
+assert.match(csv,/calm@example.org/);
+assert.doesNotMatch(csv,/unmatched@|fee@|架空会員|START|TRANSFER/);
+assert.match(await page.evaluate(()=>auditCsv([{...shown[0],email:'=formula'}],auditDate)),/"'=formula"/);
+await page.fill('#auditSearch','missing@');
+assert.equal(await page.isDisabled('#auditExport'),true);
+await page.click('#backToList');assert.equal(await page.isVisible('#mainResults'),true);
+await page.fill('#asof','2026-12-18');assert.equal(await page.isVisible('#openAudit'),false);
+assert.equal(await page.locator('#auditRows tr').count(),0);
+console.log('cutover review, grouped flags, filtered CSV, formula safety and reset OK');
 await load('TfgRates');await page.waitForSelector('tbody input');await page.selectOption('#scope','all');await page.fill('#date','2027-06-01');
 await page.fill('#reason','テスト');await page.locator('tbody input').first().fill('5280');
 await page.click('form button');await page.waitForSelector('dialog[open]');
