@@ -202,6 +202,8 @@ function tfgScheduleDraft_(input) {
         s.product!=='MEMBERSHIP' || s.intent || s.revision || s.due<today)
       throw Error('予定を変更できる有効なキャンペーンレギュラー契約ではありません');
   }
+  if (enroll && !stripeRecipientAllowed_(mode,s.email,p.getProperty('ANAUTS_STRIPE_TEST_EMAIL')))
+    throw Error('テスト用に指定したメールと一致しません。ANAUTS_STRIPE_TEST_EMAIL を確認してください');
   if (stripeConflict_(rows,index,member,'MEMBERSHIP')) throw Error('既存の会費契約・下書きを確認してください');
   if (!stripeTfgActive_(s,p)) throw Error('TFGの会員状態・メール・支払方法を確認してください。月額パンダ登録済みの入会計算書は移行手順を利用してください');
   const before=index>0?rows[index]:null;

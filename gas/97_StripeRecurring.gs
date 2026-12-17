@@ -1,8 +1,10 @@
 /** Private time trigger only. Dedicated restricted spreadsheet, no public API. */
-function stripeRequest_(path, fields, key) {
+function stripeRequest_(path, fields, key, expectedMode) {
   const props = PropertiesService.getScriptProperties();
   const secret = props.getProperty('ANAUTS_STRIPE_KEY') || '';
-  const live = props.getProperty('ANAUTS_STRIPE_MODE') === 'live';
+  const mode=props.getProperty('ANAUTS_STRIPE_MODE');
+  if (!['test','live'].includes(expectedMode) || mode!==expectedMode) throw Error('Stripe mode/key mismatch');
+  const live=mode==='live';
   if (!secret.startsWith(live ? 'sk_live_' : 'sk_test_')) throw Error('Stripe mode/key mismatch');
   const headers = {Authorization: 'Bearer ' + secret, 'Stripe-Version': '2024-06-20'};
   const options = {headers, muteHttpExceptions: true, followRedirects: false};
@@ -16,6 +18,37 @@ function stripeRequest_(path, fields, key) {
   if (code === 402 && /\/confirm$/.test(path)) return; // Retrieve authoritative status next run
   if (code !== 200) throw Error('Stripe HTTP ' + code);
   return JSON.parse(result.getContentText());
+}
+
+// Test data must never create a customer, invitation or payment using a
+// member address from a production master copied into a rehearsal project.
+function stripeRecipientAllowed_(mode,email,testEmail) {
+  if (mode==='live') return true;
+  const allowed=String(testEmail||'').trim().toLowerCase();
+  return mode==='test' && /^[a-z0-9_][a-z0-9._+-]*@[a-z0-9.-]+$/i.test(allowed) &&
+    String(email||'').toLowerCase()===allowed;
+}
+
+// Only return a status to the operator. Do not log the response, amounts or key.
+function stripeTestConnection_(p) {
+  if (p.getProperty('ANAUTS_STRIPE_MODE')!=='test') return 'テストモード専用です。Stripeへの通信は行っていません。';
+  if (!(p.getProperty('ANAUTS_STRIPE_KEY')||'').startsWith('sk_test_'))
+    return 'テスト用の秘密鍵をスクリプトプロパティで確認してください。';
+  try {
+    const response=stripeRequest_('balance',null,null,'test');
+    if (response?.object!=='balance' || response.livemode!==false) return 'テスト環境の応答を確認できませんでした。';
+  } catch (e) {
+    return '接続に失敗しました。テスト用の鍵とアクセス権限を確認してください。'+
+      (/^Stripe HTTP \d+$/.test(e.message)?'（'+e.message+'）':'');
+  }
+  const email=p.getProperty('ANAUTS_STRIPE_TEST_EMAIL');
+  return 'Stripeテスト環境への接続を確認しました。顧客作成・課金・メール送信は行っていません。\n'+
+    (stripeRecipientAllowed_('test',email,email)?'テスト宛先は設定済みです。':'テスト宛先が未設定または不正です。登録案内は保留されます。');
+}
+
+function showTfgStripeTest() {
+  const {p}=tfgRateContext_();
+  SpreadsheetApp.getUi().alert(stripeTestConnection_(p));
 }
 
 function stripeNextMonth_(date, anchor) {
@@ -274,6 +307,7 @@ function runAnautsRecurring_() {
     const start = Date.now();
     const count = rows.length - 1;
     const agreements=stripeAgreementIndex_(rows);
+    const testEmail=p.getProperty('ANAUTS_STRIPE_TEST_EMAIL');
     let master;
     const cursor = Number(p.getProperty('ANAUTS_CURSOR') || 0);
     for (let n = 0; n < count; n++) {
@@ -295,6 +329,10 @@ function runAnautsRecurring_() {
           const offer = stripeTourOffer_(member,p);
           if (offer.due < today || email || amount || first) throw Error('Invalid import');
           sheet.getRange(i+1,2,1,7).setValues([[offer.email,offer.amount,offer.due,'READY','draft','','']]);
+          continue;
+        }
+        if (command!=='STOP' && !stripeRecipientAllowed_(mode,email,testEmail)) {
+          if (error!=='テスト宛先を確認してください') sheet.getRange(i+1,8).setValue('テスト宛先を確認してください');
           continue;
         }
         if (!s) {
@@ -346,9 +384,14 @@ function runAnautsRecurring_() {
                 (current[8]||'MEMBERSHIP')!==product || current[6]!==json ||
                 stripeConflict_(fresh,i,s.member,product)) throw Error('Stopped');
           }
-          return stripeRequest_(path, fields, key);
+          return stripeRequest_(path, fields, key, mode);
         };
-        const notify=(to,subject,body)=>MailApp.sendEmail(to,subject,body);
+        const notify=(to,subject,body)=>{
+          if (to!==s.email || p.getProperty('ANAUTS_STRIPE_MODE')!==mode ||
+              !stripeRecipientAllowed_(mode,to,p.getProperty('ANAUTS_STRIPE_TEST_EMAIL')))
+            throw Error('Email recipient mismatch');
+          MailApp.sendEmail(to,(mode==='test'?'【テスト】':'')+subject,body);
+        };
         const next = (rates.length && tfgPrepareRevision_(s,rates,today,request,notify)) ||
           stripeStep_(s,today,request,notify);
         output.setValues([[next,JSON.stringify(s),'']]);

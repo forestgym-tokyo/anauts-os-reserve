@@ -133,3 +133,60 @@ test('a tour bank note takes priority even without a separate method column',()=
   assert.equal(records[0][3],'口座振替');
   assert.match(preflight(undefined,undefined,records).result[0][2],/マスター口座振替/);
 });
+
+test('snapshot changes are keyed by contract, disclose no contact information, and keep the corrected leave under review',()=>{
+  const before=source('100',product,'2027-03-27');
+  const now=source('100',product,'2027-04-27');
+  const leave=source('22','【休会】4ヶ月','2026-12-27','クレジット決済（単発決済）');
+  const r=ctx.tfgPandaCompare_([now,leave],[charge()],[pandaMaster],[],asOf,new Map(),[leave,before]);
+  assert.equal(r.counts.pauseConflict,0);
+  assert.deepEqual(JSON.parse(JSON.stringify(r.changes)),[['100','次回決済日','2027-03-27','2027-04-27']]);
+  assert.equal(r.review.held,1);
+  assert.match(r.result[0][2],/休会一括分/);
+  assert.match(r.result[0][2],/前回から変更/);
+  assert.doesNotMatch(JSON.stringify(r),/example\.org|試験/);
+});
+test('new and absent contracts are distinguished, duplicate ids rejected and changes to identity are not echoed',()=>{
+  const row=source();row[2]='別の会員';row[6]='other@example.org';
+  const compare=previous=>ctx.tfgPandaChanges_([row,source('2')],previous);
+  const changes=compare([source('3'),source()]);
+  assert.equal(changes.length,3);
+  assert.equal(changes[0][1],'氏名・メール');
+  assert.equal(changes[1][1],'今回のみ');
+  assert.equal(changes[2][1],'前回のみ');
+  assert.doesNotMatch(JSON.stringify(changes),/別の会員|example\.org/);
+  assert.throws(()=>compare([row,row]));
+  assert.throws(()=>compare([]));
+});
+test('ambiguous matches are distinct from outstanding balances and withdrawal requests',()=>{
+  const named=['21','another@example.org','ACT','カード',pandaName];
+  const duplicate=['32','another@example.org','ACT','カード','別名'];
+  assert.match(preflight(undefined,undefined,[named]).result[0][2],/氏名のみ一致/);
+  assert.match(preflight(undefined,undefined,[duplicate,pandaMaster]).result[0][2],/会員番号重複/);
+  const data=[['name','status','memberNo','email','未払金'],[pandaName,'ACT','32',pandaMail,'TRUE']];
+  const checked=ctx.tfgMigrationMaster_(data);
+  assert.match(preflight(undefined,undefined,checked).result[0][2],/未払金/);
+  assert.equal(check([user],[paid],[[...master,'','',true]]).result[0][1],'要確認');
+  const rows=[['退会期日','ignore','会員番号'],['2027/1/31','private','32'],['2026年12月31日','private','000032']];
+  const columns=[];
+  const sheet={getLastRow:()=>rows.length,getLastColumn:()=>3,getRange:(r,c,n,w)=>{
+    if(r>1)columns.push(c);
+    return {getDisplayValues:()=>rows.slice(r-1,r-1+n).map(row=>row.slice(c-1,c-1+w))};
+  }};
+  const withdrawals=ctx.tfgWithdrawalIndex_(sheet);
+  assert.equal(withdrawals.get('000032'),'2027-01-31');
+  assert.deepEqual(columns,[3,1]);
+  const r=ctx.tfgPandaCompare_([source()],[charge()],[pandaMaster],[],asOf,withdrawals);
+  assert.equal(r.review.candidates,0);
+  assert.match(r.result[0][2],/退会申請の確認/);
+  assert.doesNotMatch(JSON.stringify(r),/private/);
+  rows[2][0]='invalid';assert.equal(ctx.tfgWithdrawalIndex_(sheet).get('000032'),'要確認');
+});
+test('review counts separate past dates and deduplicate people across fee and locker agreements',()=>{
+  const item='プライベートロッカー';
+  const report=preflight([source(),source('101',item),source('102',product,'2025-11-27')],[charge(),charge('101',item,'12')]);
+  assert.equal(report.review.members,1);
+  assert.equal(report.review.candidates,2);
+  assert.equal(report.review.held,0);
+  assert.equal(report.counts.overdue,1);
+});

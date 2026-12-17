@@ -59,7 +59,8 @@ function tfgRateSave(input) {
 }
 
 function tfgRateMenu_() {
-  SpreadsheetApp.getUi().createMenu('TFG 決済').addItem('会費・休退会予定','showTfgSchedule').addItem('料金改定','showTfgRates').addItem('移行前チェック','showTfgMigration').addToUi();
+  SpreadsheetApp.getUi().createMenu('TFG 決済').addItem('会費・休退会予定','showTfgSchedule').addItem('料金改定','showTfgRates').addItem('移行前チェック','showTfgMigration')
+    .addSeparator().addItem('Stripe テスト接続を確認','showTfgStripeTest').addToUi();
 }
 
 function showTfgRates() {

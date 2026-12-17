@@ -199,7 +199,7 @@ test('rate preview and fresh consent reflect pause, prepaid and long-term amount
 
 function fakeProject() {
   const c=load(),notices=[],calls=[];
-  const props={ANAUTS_STRIPE_MODE:'test',ANAUTS_PAYMENT_BOOK:'book',ANAUTS_RETURN_URL:'https://example.org/',
+  const props={ANAUTS_STRIPE_MODE:'test',ANAUTS_STRIPE_TEST_EMAIL:'test@example.org',ANAUTS_PAYMENT_BOOK:'book',ANAUTS_RETURN_URL:'https://example.org/',
     TFG_MEMBER_MASTER_ID:'master',TFG_RATE_ADMINS:'admin@example.org'};
   const rows=[['member','email','JPY','first_date','command','status','state','error','product']];
   const master=[['memberNo','email','status','支払方法','name'],['000001','test@example.org','ACT','カード','テスト']];
@@ -369,4 +369,48 @@ test('withdrawal after the last prepaid debit closes before an all-member price 
   run();assert.equal(rows[1][5],'stopped');
   c.day='2027-06-27';run();
   assert.equal(calls.length+notices.length,0);
+});
+
+test('test mode refuses unset, multiple or unrelated addresses before creating a Stripe customer or sending mail',()=>{
+  for(const email of ['', 'another@example.org', 'test@example.org,other@example.org']){
+    const {c,props,rows,calls,notices,run,data}=fakeProject();
+    props.ANAUTS_STRIPE_TEST_EMAIL=email;
+    assert.throws(()=>c.tfgSchedulePreview(data),/テスト用/);
+    rows.push([1,data.email,4950,'2027-01-27','START','','','','MEMBERSHIP']);
+    run();
+    assert.match(rows[1][7],/テスト宛先/);
+    assert.equal(calls.length+notices.length,0);
+    assert.equal(rows[1][6],'');
+  }
+  const {c,props,calls,notices,run,data,rows}=fakeProject();
+  c.tfgScheduleSave({...data,token:c.tfgSchedulePreview(data).token,confirmed:true});
+  run();run();run();assert.match(notices[0][1],/^【テスト】/);
+  props.ANAUTS_STRIPE_TEST_EMAIL='';
+  rows[1][4]='STOP';run();
+  assert.equal(rows[1][5],'stopped');
+  assert.equal(calls.includes('payment_intents'),false);
+});
+test('Stripe test connection performs one GET with test credentials and never returns balances, keys or raw errors',()=>{
+  const c=load(),props={},p={getProperty:k=>props[k]};
+  c.PropertiesService={getScriptProperties:()=>p};
+  const calls=[];
+  let live=false;
+  c.UrlFetchApp={fetch:(url,options)=>{
+    calls.push({url,options});
+    return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({object:'balance',livemode:live,available:[{amount:123456}]})};
+  }};
+  const check=()=>c.stripeTestConnection_(p);
+  props.ANAUTS_STRIPE_MODE='live';assert.match(check(),/テストモード専用/);
+  props.ANAUTS_STRIPE_MODE='test';assert.match(check(),/秘密鍵/);
+  assert.equal(calls.length,0);
+  props.ANAUTS_STRIPE_KEY='sk_test_'+'mock';
+  const result=check();
+  assert.equal(calls.length,1);assert.equal(calls[0].url,'https://api.stripe.com/v1/balance');
+  assert.equal(calls[0].options.payload,undefined);assert.equal(calls[0].options.method,undefined);
+  assert.match(result,/接続を確認/);assert.doesNotMatch(result,/123456|sk_test_/);
+  live=true;assert.doesNotMatch(check(),/接続を確認/);
+  c.UrlFetchApp.fetch=()=>{throw Error('sensitive information')};
+  assert.doesNotMatch(check(),/sensitive|接続を確認/);
+  props.ANAUTS_STRIPE_MODE='live';
+  assert.throws(()=>c.stripeRequest_('balance',null,null,'test'),/mismatch/);
 });
