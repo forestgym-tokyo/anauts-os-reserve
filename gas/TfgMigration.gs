@@ -374,7 +374,12 @@ function tfgPandaCompare_(contracts,charges,master,ledger,asOf,withdrawals=new M
 }
 
 function tfgPandaPreview(input) {
-  const {p,today}=tfgRateContext_();
+  return tfgPandaSource_(input,tfgRateContext_()).report;
+}
+
+// Keep the parsed source server-side when building drafts. The ordinary
+// review only returns the comparison, never the uploaded names or emails.
+function tfgPandaSource_(input,{p,today},forDrafts=false) {
   if (input.asOf>today) throw Error('基準日が未来です');
   const book=SpreadsheetApp.openById(p.getProperty('TFG_MEMBER_MASTER_ID'));
   const master=tfgMigrationMaster_(book.getSheetByName('master').getDataRange().getDisplayValues());
@@ -382,6 +387,14 @@ function tfgPandaPreview(input) {
   const withdrawals=tfgWithdrawalIndex_(requests);
   const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName('StripeContracts');
   const ledger=sheet.getDataRange().getDisplayValues();
+  if (forDrafts) {
+    if (!requests || !requests.getLastRow() || !p.getProperty('TFG_SUSPENSION_BOOK_ID'))
+      throw Error('下書きには退会申請と休会届の照合が必要です');
+    if (requests.getLastRow()===1)
+      tfgMigrationRows_(requests.getDataRange().getDisplayValues(),['メールアドレス','退会期日']);
+    if (['member','email','JPY','first_date','command','status','state','error','product'].some((h,i)=>ledger[0][i]!==h))
+      throw Error('StripeContracts の見出しを確認してください');
+  }
   const contractCols=['契約番号','商品','名前','開始日','終了日','次回決済日','メールアドレス'];
   const contracts=tfgMigrationRows_(input.contracts,contractCols);
   const previous=input.previous?tfgMigrationRows_(input.previous,contractCols):null;
@@ -390,5 +403,5 @@ function tfgPandaPreview(input) {
   const report=tfgPandaCompare_(contracts,charges,master,tfgMigrationLedger_(ledger),input.asOf,withdrawals,previous,input.decisions,tfgLeaveIndex_(p));
   if (!requests) report.proposals=[];
   report.withdrawalsChecked=!!requests;
-  return report;
+  return {report,contracts,charges};
 }

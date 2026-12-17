@@ -18,7 +18,7 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 #options{max-height:160px;overflow:auto}#options label{display:block;font-size:13px;overflow-wrap:anywhere;cursor:pointer}
 #options label+label{border-top:1px solid #dee7ed;padding-top:6px}
 #options small{display:block;padding-left:23px}#options input{accent-color:#006d60;vertical-align:middle}
-#openAudit,#backToList{background:#fff;color:#00665b;border:1px solid #8ab9b3;padding:6px 12px}
+#openAudit,#backToList,#draftBack,#draftReload{background:#fff;color:#00665b;border:1px solid #8ab9b3;padding:6px 12px}
 #auditPanel{margin-top:14px}#auditPanel header{display:flex;justify-content:space-between;align-items:center}
 #auditPanel h3{margin:0}#auditPanel .line{margin:8px 0}
 #totals{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:9px 0}
@@ -28,6 +28,17 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 #auditScroll td{white-space:pre-line;overflow-wrap:anywhere;vertical-align:top;line-height:1.55;padding:8px 6px}
 #auditScroll td:first-child{font-weight:600}#auditScroll .urgent td:first-child{color:#954500}
 #auditNote{display:block;margin:6px 0}#auditScroll th{white-space:normal}#auditScroll tr:last-child td{border-bottom:0}
+#draftPanel header,#draftPanel footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#draftPanel h3{margin:0;font-size:17px}#draftPanel p{margin:10px 0;border-radius:6px}
+#draftPanel .line{margin:10px 0;align-items:end}#draftPanel button{padding:6px 12px}
+#draftPanel .error{background:#fff1e8;color:#8c3700}
+#draftTable{max-height:calc(100vh - 332px);min-height:145px;overflow:auto;border:1px solid #d7e3e7;border-radius:6px}
+#draftTable table{table-layout:fixed}#draftTable td,#draftTable th{white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+#draftTable td{white-space:pre-line}#draftTable td:first-child{font-weight:600;color:#00665b}
+#draftTable tr.warn td:first-child{color:#914216}#draftTable tr.warn td{background:#fff8ed}
+#draftPanel footer{margin-top:12px;border-top:1px solid #d7e3e7;padding-top:10px}
+#draftPanel footer label{display:block;font-size:13px}#draftConfirm{accent-color:#006d60;vertical-align:middle}
+#draftPanel small{display:block;line-height:1.6}#draftOpen{padding:6px 12px}
 [hidden]{display:none!important}
 </style>
 <form>
@@ -67,12 +78,32 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 <label>検索<input id="auditSearch" type="search" placeholder="メール・契約番号・理由"></label>
 <small id="auditCount" role="status"></small>
 <button type="button" id="auditExport">表示分の確認用CSV</button>
+<button type="button" id="draftOpen">移行下書きの確認（全件）</button>
 </div>
 <div id="auditScroll"><table>
 <colgroup><col style="width:13%"><col style="width:23%"><col style="width:14%"><col style="width:34%"><col style="width:16%"></colgroup>
 <thead><tr><th>区分・契約</th><th>メール・商品</th><th>次回予定日</th><th>確認事項と照合結果</th><th>直近3回の実績</th></tr></thead>
 <tbody id="auditRows"></tbody></table></div>
 <small>実績は次回予定日の前3か月、各月27日予定分。― は該当するカード入金なし。CSVにはメールを含みます。次回金額・旧請求停止・同意は別途確認してください。</small>
+</section>
+<section id="draftPanel" hidden>
+<header><h3>TFG ｜ 移行下書き</h3><button type="button" id="draftBack">切替前点検に戻る</button></header>
+<p id="draftMessage" role="status"></p>
+<small>会費とロッカーを別々に照合します。実績額は参考値です。保存先は決済管理用ファイルの「TFG_MigrationDrafts」です。<br>
+保存後は K〜Q 列に支払済み最終利用月、旧請求の停止、初回日、月額、契約条件、同意、メモを入力し、再点検してください。</small>
+<div id="draftDetails" hidden>
+<div class="line">
+<label>状態<select id="draftFilter"></select></label><label>検索<input type="search" id="draftSearch" placeholder="メール・契約番号・理由"></label>
+<small id="draftCount"></small>
+<button type="button" id="draftReload">下書きを再点検</button></div>
+<div id="draftTable"><table>
+<colgroup><col style="width:14%"><col style="width:25%"><col style="width:16%"><col style="width:12%"><col style="width:33%"></colgroup>
+<thead><tr><th>状態・台帳行</th><th>契約・登録メール</th><th>旧次回予定日</th><th>実績額</th><th>切替予定・確認事項</th></tr></thead>
+<tbody id="draftRows"></tbody></table></div>
+<footer id="draftActions" hidden>
+<label><input id="draftConfirm" type="checkbox"><span id="draftConsent"></span></label>
+<button type="button" id="draftSave" disabled>下書きを保存</button></footer>
+</div>
 </section>
 <script>
 const $=s=>document.querySelector(s);
@@ -101,7 +132,7 @@ function configure(){
 configure();
 function done(msg,error=false){$('button').disabled=false;$('#summary').className=error?'error':'';$('#summary').textContent=msg}
 function clearResults(){
- serial++;audit=[];shown=[];$('#auditRows').replaceChildren();$('#auditSearch').value='';
+ serial++;draftSource=null;resetDraft();$('#draftPanel').hidden=true;audit=[];shown=[];$('#auditRows').replaceChildren();$('#auditSearch').value='';
  $('form').hidden=false;$('#auditPanel').hidden=true;$('#mainResults').hidden=false;$('#openAudit').hidden=true;
  result=[];changes=null;$('table').replaceChildren();$('#filters').hidden=true;
  $('#options').replaceChildren();$('#checks').hidden=true;$('#apply').disabled=true;
@@ -199,6 +230,8 @@ function setupAudit(data,emails){
  audit=(data.audit||[]).map(r=>({...r,email:emails.get(r.id)||''})).sort((a,b)=>
   tiers.indexOf(a.tier)-tiers.indexOf(b.tier)||a.next.localeCompare(b.next)||a.id.localeCompare(b.id));
  $('#openAudit').hidden=!audit.length;$('#openAudit').disabled=false;
+ $('#draftOpen').disabled=!data.leaveChecked||!data.withdrawalsChecked;
+ $('#draftOpen').title=$('#draftOpen').disabled?'退会申請と休会届の照合後に利用できます':'';
  $('#auditTier').replaceChildren(new Option('全件',''));
  $('#totals').replaceChildren();
  for(const tier of tiers){
@@ -235,6 +268,70 @@ $('#auditExport').onclick=()=>{
  link.download='TFG_切替前点検_'+auditDate+'_'+shown.length+'件.csv';
  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 };
+let draftSource=null,draftView=null,draftVersion=0;
+function resetDraft(){
+ draftVersion++;draftView=null;$('#draftRows').replaceChildren();$('#draftDetails').hidden=true;
+ $('#draftConfirm').checked=false;$('#draftSave').disabled=true;$('#draftActions').hidden=true;
+ $('#draftBack').disabled=false;$('#draftMessage').className='';
+}
+function draftList(){
+ const filter=$('#draftFilter').value,query=$('#draftSearch').value.trim().toLowerCase();
+ const rows=draftView.items.filter(r=>(!filter||filter===r.status)&&
+  (!query||[r.id,r.email,r.kind,...r.issues].some(v=>v.toLowerCase().includes(query))));
+ $('#draftCount').textContent=rows.length+' 件を表示';
+ $('#draftTable').scrollTop=0;
+ const body=$('#draftRows');body.replaceChildren();
+ for(const r of rows){
+  const tr=body.insertRow();
+  if(r.status==='再照合')tr.className='warn';
+  const plan=[r.through?'支払済み '+r.through+' まで':'',r.first?'初回 '+r.first+'（'+r.service+' 分）':'',
+   r.price?'切替後 '+r.price.toLocaleString('ja-JP')+'円':''].filter(Boolean);
+  const note=plan.concat(r.issues.join('・')||(r.status==='追加予定'?'確認欄は空欄で保存':'入力内容に矛盾なし。課金は未承認')).join('\n');
+  for(const v of [r.status+(r.line?'\n'+r.line+' 行目':''),r.kind+'　'+r.id+'\n'+r.email,r.next,
+     r.amount?r.amount.toLocaleString('ja-JP')+'円':'―',note])tr.insertCell().textContent=v;
+ }
+}
+function draftRequest(save){
+ if(!draftSource || (save && (!draftView?.add||!$('#draftConfirm').checked)))return;
+ const payload=save?{...draftSource,confirmed:true,token:draftView.token}:draftSource;
+ resetDraft();const version=draftVersion;
+ $('#draftBack').disabled=save;
+ const msg=$('#draftMessage');
+ msg.textContent=save?'対象と台帳を再照合して下書きを保存中…':'会員マスター・退会申請・休会届・決済台帳を再照合中…';
+ function fail(e){
+  if(version!==draftVersion)return;
+  $('#draftBack').disabled=false;msg.className='error';
+  msg.textContent=e.message+'　切替前点検に戻って再確認してください。';
+ }
+ const runner=google.script.run.withSuccessHandler(data=>{
+  if(version!==draftVersion)return;
+  $('#draftBack').disabled=false;
+  if(save){
+   msg.textContent='移行下書きに '+data.saved+' 契約（'+data.members+' 名）を追加しました。旧請求の停止、登録案内、決済は行っていません。';
+   return;
+  }
+  const emails=new Map(audit.map(r=>[r.id,r.email]));
+  draftView={...data,items:data.items.map(r=>({...r,email:r.status==='再照合'?'':emails.get(r.id)||''}))};
+  msg.textContent=data.asOf+' 基準　カード継続 '+data.total+' 件のうち直近3回一致 '+data.matched+' 件　／　再照合 '+data.held+' 件'+
+   '\n追加予定 '+data.add+' 契約（'+data.members+' 名）　会費 '+(data.add-data.locker)+' 件・ロッカー '+data.locker+' 件　／　保存済み　確認待ち '+data.pending+' 件・入力点検済 '+data.checked+' 件';
+  $('#draftFilter').replaceChildren(new Option('全件',''));
+  for(const k of ['追加予定','再照合','確認待ち','入力点検済']){
+   const count=data.items.filter(r=>r.status===k).length;
+   if(count)$('#draftFilter').add(new Option(k+' '+count+'件',k));
+  }
+  $('#draftSearch').value='';$('#draftDetails').hidden=false;
+  $('#draftActions').hidden=!data.add;
+  $('#draftConsent').textContent='絞り込みに関係なく追加予定の全 '+data.add+' 件を保存します。案内・決済は開始しません。';
+  draftList();
+ }).withFailureHandler(fail);
+ if(save)runner.tfgMigrationDraftSave(payload);else runner.tfgMigrationDraftPreview(payload);
+}
+$('#draftOpen').onclick=()=>{$('#auditPanel').hidden=true;$('#draftPanel').hidden=false;draftRequest(false)};
+$('#draftBack').onclick=()=>{resetDraft();$('#draftPanel').hidden=true;$('#auditPanel').hidden=false};
+$('#draftFilter').onchange=draftList;$('#draftSearch').oninput=draftList;
+$('#draftReload').onclick=()=>draftRequest(false);
+$('#draftConfirm').onchange=()=>{$('#draftSave').disabled=!$('#draftConfirm').checked};
+$('#draftSave').onclick=()=>draftRequest(true);
 function overlap(row){return /メール重複|同種の継続契約重複|口座振替と同種契約|重複確認済/.test(row[2])}
 function showChecks(proposals,emails){
  const options=$('#options');
@@ -318,7 +415,7 @@ async function compare(decisions){
    data.previous=selectCsv(raw,pandaColumns.members);
   }
   const emails=new Map((data.contracts||[]).slice(1).map(r=>[r[0],r[6].toLowerCase()]));
-  const runner=google.script.run.withSuccessHandler(v=>{if(current===serial)render(v,emails)}).withFailureHandler(e=>{if(current===serial)done(e.message,true)});
+  const runner=google.script.run.withSuccessHandler(v=>{if(current===serial){draftSource=panda?data:null;render(v,emails)}}).withFailureHandler(e=>{if(current===serial)done(e.message,true)});
   if(panda)runner.tfgPandaPreview(data);else runner.tfgMigrationPreview(data);
  }catch(e){if(current===serial)done(e.message||'CSVの文字コードとファイルを確認してください',true)}
 };

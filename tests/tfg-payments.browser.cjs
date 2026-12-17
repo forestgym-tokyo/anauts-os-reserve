@@ -1,15 +1,16 @@
 // Local, offline dialog checks. Only synthetic records and an in-memory sheet.
 const {chromium}=require('playwright');
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+const {draftBook,sheet}=require('./tfg-draft-sheets.cjs');
 const ctx={};
-for(const f of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover'])vm.runInNewContext(fs.readFileSync('gas/'+f+'.gs','utf8'),ctx);
+for(const f of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover','TfgDrafts'])vm.runInNewContext(fs.readFileSync('gas/'+f+'.gs','utf8'),ctx);
 let rows=[['member','email','JPY','first_date','command','status','state','error','product']];
 const p={getProperty:k=>({ANAUTS_STRIPE_MODE:'test',ANAUTS_STRIPE_TEST_EMAIL:'sample@example.org',ANAUTS_RETURN_URL:'https://example.org/'})[k]||''};
 const master=[['memberNo','email','status','支払方法','name'],['000001','sample@example.org','ACT','カード','試験会員']];
 ctx.tfgRateContext_=()=>({today:'2026-12-28',p,user:'test@example.org'});
 ctx.Utilities={base64EncodeWebSafe:v=>v.toString('base64url'),DigestAlgorithm:{},computeDigest:(_,s)=>crypto.createHash('sha256').update(s).digest(),getUuid:()=>'test'};
 ctx.LockService={getScriptLock:()=>({waitLock(){},releaseLock(){}})};
-const book=data=>({getSheetByName:n=>n==='withdrawal_requests'?{getLastRow:()=>1}:({getDataRange:()=>({getDisplayValues:()=>data,getValues:()=>data}),appendRow:r=>data.push(r),
+const book=data=>({getSheetByName:n=>n==='TFG_MigrationDrafts'?null:n==='withdrawal_requests'?{getLastRow:()=>1}:({getDataRange:()=>({getDisplayValues:()=>data,getValues:()=>data}),appendRow:r=>data.push(r),
   getRange:(row,col)=>({getValues:()=>[data[row-1]],setValue:v=>data[row-1][col-1]=v})})});
 ctx.SpreadsheetApp={openById:()=>book(master),getActiveSpreadsheet:()=>book(rows),flush(){}};
 (async()=>{
@@ -21,7 +22,7 @@ await page.context().setOffline(true);
 const errors=[];
 page.on('pageerror',e=>{errors.push(e.message);console.log(e.message)});
 await page.exposeFunction('callGas',(name,data)=>{
- if(name==='tfgPandaPreview'||name==='tfgMigrationPreview')assert.doesNotMatch(JSON.stringify(data),/private|会員番号/);
+ if(name==='tfgPandaPreview'||name.startsWith('tfgMigration'))assert.doesNotMatch(JSON.stringify(data),/private|会員番号/);
  return ctx[name](data);
 });
 async function load(html){
@@ -31,6 +32,8 @@ async function load(html){
   withSuccessHandler(f){ok=f;return this},withFailureHandler(f){fail=f;return this},
   tfgSchedulePreview(data){callGas('tfgSchedulePreview',data).then(ok,fail)},
   tfgScheduleSave(data){callGas('tfgScheduleSave',data).then(ok,fail)},
+  tfgMigrationDraftPreview(data){callGas('tfgMigrationDraftPreview',data).then(ok,fail)},
+  tfgMigrationDraftSave(data){callGas('tfgMigrationDraftSave',data).then(ok,fail)},
   tfgPandaPreview(data){callGas('tfgPandaPreview',data).then(ok,fail)},
   tfgMigrationPreview(data){callGas('tfgMigrationPreview',data).then(ok,fail)},
   tfgRatePreview(data){callGas('tfgRatePreview',data).then(ok,fail)},
@@ -159,6 +162,7 @@ await upload('history','請求番号,会員,契約番号,商品,支払い方法,
  '5,架空会員,704,プライベートロッカー,クレジットカード,1100,2026-11-27,2026-11-27,成功,');
 await page.click('form button');await page.click('#openAudit');
 assert.match(await page.innerText('#auditNote'),/4 契約.*休会届は未照合/);
+assert.equal(await page.isDisabled('#draftOpen'),true);
 assert.equal(await page.locator('#auditRows tr').count(),1);
 assert.match(await page.innerText('#auditRows'),/初月金額差/);
 await page.selectOption('#auditTier','');
@@ -179,6 +183,44 @@ await page.click('#backToList');assert.equal(await page.isVisible('#mainResults'
 await page.fill('#asof','2026-12-18');assert.equal(await page.isVisible('#openAudit'),false);
 assert.equal(await page.locator('#auditRows tr').count(),0);
 console.log('cutover review, grouped flags, filtered CSV, formula safety and reset OK');
+const payment=draftBook(rows);
+const oldApp=ctx.SpreadsheetApp,oldContext=ctx.tfgRateContext_;
+const leaves=sheet([['氏名','メール','休会開始','休会月数','休会最終日','休会費']]);
+const withdrawals=sheet([['メールアドレス','退会期日']]);
+ctx.SpreadsheetApp={openById:id=>({getSheetByName:n=>id==='leave'?leaves:n==='master'?sheet(master):withdrawals}),
+ getActiveSpreadsheet:()=>payment,flush(){}};
+ctx.tfgRateContext_=()=>({today:'2026-12-18',user:'test@example.org',p:{getProperty:k=>k==='TFG_SUSPENSION_BOOK_ID'?'leave':''}});
+const ledgerBefore=JSON.stringify(rows);
+await page.click('form button');await page.click('#openAudit');
+await page.click('#draftOpen');await page.waitForSelector('#draftSave');
+assert.equal(await page.isDisabled('#draftSave'),true);
+assert.match(await page.innerText('#draftMessage'),/追加予定 1 契約（1 名）/);
+assert.match(await page.innerText('#draftRows'),/calm@example.org/);
+assert.doesNotMatch(await page.innerText('#draftRows'),/fee@|unmatched@|704/);
+assert.equal(payment.tabs.TFG_MigrationDrafts,undefined);
+assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+await page.fill('#draftSearch','nobody@');assert.equal(await page.locator('#draftRows tr').count(),0);
+await page.fill('#draftSearch','');
+await page.check('#draftConfirm');await page.click('#draftReload');await page.waitForSelector('#draftSave');
+assert.equal(await page.isChecked('#draftConfirm'),false);
+if(process.env.DRAFT_SCREENSHOT)await page.screenshot({path:process.env.DRAFT_SCREENSHOT});
+await page.check('#draftConfirm');await page.click('#draftSave');
+await page.waitForFunction(()=>document.querySelector('#draftMessage').textContent.includes('追加しました'));
+const drafts=payment.tabs.TFG_MigrationDrafts.values;
+assert.equal(drafts.length,2);assert.deepEqual(drafts[1].slice(0,3),['701','calm@example.org','会費']);
+assert.ok(drafts[1].slice(10).every(v=>v===''));
+await page.click('#draftBack');await page.click('#draftOpen');await page.waitForSelector('#draftReload');
+assert.match(await page.innerText('#draftMessage'),/追加予定 0 契約.*確認待ち 1 件/);
+assert.equal(await page.isVisible('#draftSave'),false);
+drafts[1].splice(10,6,'2026-12','2026-12-18','2026-12-27','4950','確認済','確認済');
+await page.click('#draftReload');await page.waitForFunction(()=>document.querySelector('#draftMessage').textContent.includes('入力点検済 1 件'));
+assert.match(await page.innerText('#draftRows'),/課金は未承認/);
+assert.match(await page.innerText('#draftRows'),/初回 2026-12-27（2027-01 分）/);
+assert.equal(JSON.stringify(rows),ledgerBefore);
+await page.click('#draftBack');await page.click('#backToList');
+await page.fill('#asof','2026-12-19');assert.equal(await page.isVisible('#draftOpen'),false);
+ctx.SpreadsheetApp=oldApp;ctx.tfgRateContext_=oldContext;
+console.log('draft preview, consent reset, separate save, repeat import and manual checks OK');
 await load('TfgRates');await page.waitForSelector('tbody input');await page.selectOption('#scope','all');await page.fill('#date','2027-06-01');
 await page.fill('#reason','テスト');await page.locator('tbody input').first().fill('5280');
 await page.click('form button');await page.waitForSelector('dialog[open]');

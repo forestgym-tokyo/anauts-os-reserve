@@ -7,7 +7,7 @@ const rules=require('../admin/campaign-calculation-rules.js');
 
 function load() {
   const ctx={};
-  for (const file of ['97_StripeRecurring','98_TfgRates','TfgBilling'])
+  for (const file of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgDrafts'])
     vm.runInNewContext(fs.readFileSync('gas/'+file+'.gs','utf8'),ctx);
   return ctx;
 }
@@ -213,7 +213,7 @@ function fakeProject() {
       getValues:()=>rows.slice(row-1,row-1+h).map(r=>r.slice(col-1,col-1+w))
     })
   };
-  const book={getId:()=>'book',getSheetByName:()=>sheet};
+  const book={getId:()=>'book',getSheetByName:name=>name==='StripeContracts'?sheet:null};
   c.Session={getActiveUser:()=>({getEmail:()=>'admin@example.org'})};
   c.PropertiesService={getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>props[k]=v})};
   c.Utilities={getUuid:()=>'abc',formatDate:()=>c.day,base64EncodeWebSafe:v=>v.toString('base64url'),
@@ -510,4 +510,50 @@ test('draft binds the original email and requires a fresh import for legacy draf
   assert.match(rows[1][7],/メール/);
   assert.equal(calls.length,0);
   rows[1][4]='STOP';run();assert.equal(rows[1][5],'stopped');
+});
+
+function reservePanda(c,kind){
+  const {sheet}=require('./tfg-draft-sheets.cjs');
+  const fields=['001','test@example.org',kind,'商品','2026-02-01','2027-01-27','4950','7 / 8 / 9','2026-12-28'];
+  const draft=sheet([c.tfgDraftHeaders_(),[...fields,c.tfgDraftEvidence_(fields),'','','','','','','']]);
+  const book=c.SpreadsheetApp.getActiveSpreadsheet();
+  const get=book.getSheetByName;
+  book.getSheetByName=n=>n==='TFG_MigrationDrafts'?draft:get(n);
+  return draft;
+}
+test('Panda reservations prevent another enrollment, fixed-price setup or transfer for the same product',()=>{
+  for (const [command,product] of [['START','MEMBERSHIP'],['START','LOCKER'],['IMPORT','MEMBERSHIP'],['TRANSFER','MEMBERSHIP']]) {
+    const {c,rows,calls,notices,run,data}=fakeProject();
+    const enrollment=c.tfgSchedulePreview(data);
+    reservePanda(c,product==='LOCKER'?'ロッカー':'会費');
+    if (product==='MEMBERSHIP') {
+      assert.throws(()=>c.tfgSchedulePreview(data),/移行下書き/);
+      assert.throws(()=>c.tfgScheduleSave({...data,confirmed:true,token:enrollment.token}),/移行下書き/);
+    } else assert.ok(c.tfgSchedulePreview(data).token);
+    const transfer=command==='TRANSFER';
+    rows.push(['',' TEST@EXAMPLE.ORG ',4950,'2027-01-27',command,transfer?'draft':'',
+      transfer?JSON.stringify({draftEmail:data.email,product}):'','',product]);
+    run();assert.match(rows[1][7],/移行下書き/);
+    assert.equal(calls.length,0);assert.equal(notices.length,0);
+    if (transfer) {
+      rows[1][4]='STOP';run();assert.equal(rows[1][5],'stopped');
+    }
+  }
+});
+test('Panda staging holds an unfinished invitation but leaves the other product and existing agreements alone',()=>{
+  const {c,rows,calls,notices,run,data}=fakeProject();
+  c.tfgScheduleSave({...data,confirmed:true,token:c.tfgSchedulePreview(data).token});
+  run();run();
+  const before=calls.length;
+  reservePanda(c,'会費');
+  run();assert.match(rows[1][7],/移行下書き/);assert.equal(calls.length,before);assert.equal(notices.length,0);
+  rows.push(['',data.email,1100,'2027-01-27','START','','','','LOCKER']);
+  run();assert.equal(rows[2][5],'setup');
+  const other=fakeProject();
+  other.c.tfgScheduleSave({...other.data,confirmed:true,token:other.c.tfgSchedulePreview(other.data).token});
+  for (let i=0;i<4;i++) other.run();
+  assert.equal(other.rows[1][5],'active');
+  reservePanda(other.c,'会費');
+  other.c.day='2026-12-29';other.run();
+  assert.ok(other.calls.includes('payment_intents'));
 });

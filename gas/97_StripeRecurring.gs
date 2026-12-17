@@ -314,7 +314,7 @@ function runAnautsRecurring_() {
     const count = rows.length - 1;
     const agreements=stripeAgreementIndex_(rows);
     const testEmail=p.getProperty('ANAUTS_STRIPE_TEST_EMAIL');
-    let master;
+    let master,drafts;
     const cursor = Number(p.getProperty('ANAUTS_CURSOR') || 0);
     for (let n = 0; n < count; n++) {
       const i = (cursor + n) % count + 1;
@@ -333,6 +333,12 @@ function runAnautsRecurring_() {
         if (command!=='STOP' && (!['MEMBERSHIP','LOCKER'].includes(product) ||
             (product==='LOCKER' && command!=='START'))) throw Error('Invalid product');
         if (command!=='STOP' && !email) throw Error('Invalid email');
+        // A Panda review reserves only its own email + product. Never
+        // interfere with STOP, existing installments, or pending intents.
+        if (command!=='STOP' && !s?.method && !s?.intent) {
+          if (!drafts) drafts=tfgDraftRead_(book);
+          if (tfgDraftReserved_(drafts,email,product)) throw Error('Panda draft');
+        }
         if (status==='draft' && command==='STOP' && (!s || s.draftEmail)) {
           output.setValues([['stopped',JSON.stringify({receipts:[],draftEmail:s?.draftEmail||email,product}),'']]);
           continue;
@@ -423,6 +429,7 @@ function runAnautsRecurring_() {
         SpreadsheetApp.flush();
       } catch (e) {
         const messages={
+          'Panda draft':'月額パンダの移行下書きがあります。二重登録を防ぐため案内を保留しました',
           'Unbound draft':'旧形式の下書きです。B列の登録メールを確認し、IMPORT で再読込してください',
           'Invalid email':'B列に登録メールアドレスを入力してください',
           'Email changed':'契約時のメールと異なります。本人確認が必要です',
