@@ -69,7 +69,8 @@ function tfgDraftReview_(row,today) {
 }
 
 function tfgDraftPlan_(source,existing,asOf,today) {
-  const {report,contracts,charges}=source;
+  const {report,contracts,charges,plans}=source;
+  if (!plans) throw Error('請求予定を照合してください');
   if (!report.withdrawalsChecked || !report.leaveChecked)
     throw Error('退会申請と休会届を照合してください');
   const matches=report.audit.filter(r=>r.tier==='直近3回一致' && r.review==='カード移行候補' &&
@@ -108,6 +109,11 @@ function tfgDraftPlan_(source,existing,asOf,today) {
     }
     const amount=recent[0][5];
     record.amount=Number(amount);
+    const plan=plans.get(id);
+    if (!plan || plan.issues.length || plan.method!=='カード' || plan.bills.length!==1 ||
+        plan.bills[0].amount!==Number(amount) || plan.bills[0].due!==next || plan.bills[0].status) {
+      hold('請求予定と契約・直近の実績を確認');continue;
+    }
     const base=[id,email,kind,item,start,next,amount,recent.map(c=>c[0]).join(' / '),asOf];
     if (line) {
       const saved=existing.rows[line];
@@ -130,11 +136,15 @@ function tfgDraftPlan_(source,existing,asOf,today) {
     }
   }
   for (const [id,i] of byId) {
-    if (!visited.has(id)) items.push({id,line:i+1,kind:existing.rows[i][2],next:existing.rows[i][5],
-      status:'再照合',issues:['今回の対象外。保存済みの行を確認']});
+    if (!visited.has(id)) {
+      const details=plans.get(id)?.issues||[];
+      items.push({id,line:i+1,kind:existing.rows[i][2],next:existing.rows[i][5],
+        status:'再照合',issues:details.length?details:['今回の対象外。保存済みの行を確認']});
+    }
   }
   const count=status=>items.filter(r=>r.status===status).length;
-  return {rows,view:{asOf,items,total:report.audit.length,matched:matches.length,add:rows.length,
+  const {card,extra,price}=report.coverage.totals;
+  return {rows,view:{asOf,items,card,extra,price,total:report.audit.length,matched:matches.length,add:rows.length,
     members:members.size,locker:rows.filter(r=>r[2]==='ロッカー').length,
     pending:count('確認待ち'),checked:count('入力点検済'),held:count('再照合')}};
 }
@@ -146,7 +156,7 @@ function tfgDraftBuild_(input) {
   const source=tfgPandaSource_(input,context,true);
   const existing=tfgDraftRead_(book);
   const {rows,view}=tfgDraftPlan_(source,existing,input.asOf,today);
-  view.token=tfgScheduleToken_([book.getId(),user,today,view,rows,existing.rows]);
+  view.token=tfgScheduleToken_([book.getId(),user,today,view,rows,existing.rows,source.report.coverage]);
   return {book,existing,rows,view};
 }
 

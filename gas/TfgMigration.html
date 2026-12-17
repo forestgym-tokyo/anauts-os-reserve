@@ -39,6 +39,21 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 #draftPanel footer{margin-top:12px;border-top:1px solid #d7e3e7;padding-top:10px}
 #draftPanel footer label{display:block;font-size:13px}#draftConfirm{accent-color:#006d60;vertical-align:middle}
 #draftPanel small{display:block;line-height:1.6}#draftOpen{padding:6px 12px}
+#fullFiles{align-items:stretch}#fullFiles fieldset{background:#f5f9fb;margin:2px 0 6px}
+#coveragePanel header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#coveragePanel h3{margin:0;font-size:17px}#coveragePanel button,#openCoverage{padding:6px 12px}
+#coverageBack{color:#00665b;background:white}
+#coverageNumbers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+#coverageNumbers button{background:#eef5f6;color:#214458;text-align:left;border:1px solid transparent}
+#coverageNumbers button b{display:block;font-size:22px;line-height:1.3}
+#coverageNumbers button:disabled{opacity:1;cursor:default}#coverageNumbers button.warn{color:#8c3700;background:#fff2e2}
+#coverageNumbers button.current{border-color:#147769;box-shadow:inset 0 0 0 1px #147769}
+#coverageTable{max-height:calc(100vh - 258px);overflow:auto;border:1px solid #d7e3e7;border-radius:6px;margin:10px 0}
+#coverageTable table{table-layout:fixed}#coverageTable td,#coverageTable th{vertical-align:top;white-space:pre-line;overflow-wrap:anywhere}
+#coverageTable .warn td:first-child{color:#98410a;font-weight:600}
+#coveragePanel small{display:block}#coverageSearch{width:225px}#coveragePanel #coverageCount{margin-bottom:8px}
+#coveragePanel .line{margin-top:8px}#coveragePanel label{margin:0}
+#coverageSummary{border-left:3px solid #006d60;margin:6px 0}
 [hidden]{display:none!important}
 </style>
 <form>
@@ -51,9 +66,15 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 <fieldset id="members"><legend>今回の契約CSV</legend><input type="file" required accept=".csv"><div></div></fieldset>
 <fieldset id="previous"><legend>前回の契約CSV（任意）</legend><input type="file" accept=".csv"></fieldset>
 <fieldset id="history"><legend>全期間決済明細CSV</legend><input type="file" required accept=".csv"><div></div></fieldset></div>
+<div class="line" id="fullFiles">
+<fieldset id="allContracts"><legend>契約一覧｜全て</legend><input type="file" accept=".csv"></fieldset>
+<fieldset id="currentBills"><legend>請求一覧｜今月決済</legend><input type="file" accept=".csv"></fieldset>
+<fieldset id="futureBills"><legend>請求一覧｜来月以降</legend><input type="file" accept=".csv"></fieldset>
+</div>
 <small id="info"></small>
 </form>
 <section id="mainResults">
+<p id="coverageSummary" hidden></p>
 <p id="summary" role="status">照合のみ。請求・通知・台帳への書き込みはありません。口座振替は月額パンダで継続します。</p>
 <section id="checks" hidden>
 <div class="line"><h3>メール重複の確認</h3><small>今回の移行照合だけに反映します。マスターの重複が解消するまで決済は保留です。</small></div>
@@ -65,9 +86,26 @@ p{background:#eef7f6;padding:9px 12px;white-space:pre-line;font-variant-numeric:
 <label id="filterBox">判定<select id="filter"></select></label>
 <label>検索<input type="search" id="search" placeholder="メール・契約番号・理由"></label>
 <small id="count"></small>
+<button type="button" id="openCoverage" hidden>請求予定との照合</button>
 <button type="button" id="openAudit" hidden>切替前点検を開く</button>
 </div>
 <div id="scroll"><table></table></div>
+</section>
+<section id="coveragePanel" hidden>
+<header><h3>TFG ｜ 請求予定との照合</h3><button type="button" id="coverageBack">契約一覧に戻る</button></header>
+<div id="coverageNumbers"></div>
+<small id="coverageNote"></small>
+<div class="line">
+<label>確認項目<select id="coverageFilter"></select></label>
+<label>検索<input type="search" id="coverageSearch" placeholder="メール・契約番号・マスター行"></label>
+<small id="coverageCount" role="status"></small>
+<button type="button" id="coverageExport">表示分の確認用CSV</button>
+</div>
+<div id="coverageTable"><table>
+<colgroup><col style="width:14%"><col style="width:25%"><col style="width:16%"><col style="width:17%"><col style="width:28%"></colgroup>
+<thead><tr><th>区分・契約</th><th>契約メール・照合行</th><th>契約の次回日<br>直近カード実績</th><th>請求一覧の予定</th><th>確認事項</th></tr></thead>
+<tbody id="coverageRows"></tbody></table></div>
+<small>同じメールの会費とロッカーは1人・2契約です。会員マスターだけの行には登録メールを表示しません。CSVは請求明細ごとに出力し、契約メールを含みます。</small>
 </section>
 <section id="auditPanel" hidden>
 <header><h3>カード継続契約の切替前点検</h3><button type="button" id="backToList">契約一覧に戻る</button></header>
@@ -110,16 +148,17 @@ const $=s=>document.querySelector(s);
 const labels={members:['メールアドレス','支払方法'],history:['メールアドレス','決済ID','決済日','金額','決済結果']};
 const pandaColumns={members:['契約番号','商品','名前','開始日','終了日','次回決済日','メールアドレス'],
   history:['請求番号','会員','契約番号','商品','支払い方法','金額','決済予定日','決済実行日','結果','返金日']};
+const billColumns=['請求番号','会員','契約番号','商品','支払い方法','決済予定日','決済金額','状態'];
 const isPanda=()=>$('#format').value==='panda';
 $('#asof').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date());
 let result=[],header=[],changes=null,serial=0;
 function configure(){
  const panda=isPanda();
- $('#previous').hidden=!panda;
+ $('#previous').hidden=!panda;$('#fullFiles').hidden=!panda;
  $('#base').hidden=!panda;$('#asof').disabled=!panda;
- $('#info').textContent=panda?'決済履歴は契約番号で契約CSVに結び付け、登録メールで会員を照合します。基準日にはCSV取得日を指定してください。':
+ $('#info').textContent=panda?'基準日はCSV取得日です。契約中と決済明細だけで事前照合できます。請求予定との照合・下書き保存には下段の3ファイルも指定してください。':
    '両方のCSVにメールアドレスが必要です。必要列に絞ったファイルを用意し、列名を見出しに合わせてください。';
- $('#members legend').textContent=panda?'今回の契約CSV':'会員情報';
+ $('#members legend').textContent=panda?'契約一覧｜契約中':'会員情報';
  $('#history legend').textContent=panda?'全期間決済明細CSV':'決済履歴';
  for(const [id,cols] of Object.entries(labels)){
   const box=$('#'+id+' div');box.replaceChildren();
@@ -132,6 +171,8 @@ function configure(){
 configure();
 function done(msg,error=false){$('button').disabled=false;$('#summary').className=error?'error':'';$('#summary').textContent=msg}
 function clearResults(){
+ coverageRows=[];coverageShown=[];$('#coverageRows').replaceChildren();$('#coveragePanel').hidden=true;
+ $('#openCoverage').hidden=true;$('#coverageSummary').hidden=true;
  serial++;draftSource=null;resetDraft();$('#draftPanel').hidden=true;audit=[];shown=[];$('#auditRows').replaceChildren();$('#auditSearch').value='';
  $('form').hidden=false;$('#auditPanel').hidden=true;$('#mainResults').hidden=false;$('#openAudit').hidden=true;
  result=[];changes=null;$('table').replaceChildren();$('#filters').hidden=true;
@@ -141,7 +182,7 @@ function clearResults(){
 $('form').oninput=e=>{clearResults();if(e.target.id==='format')configure()};
 // Parse quoted fields (including commas, doubled quotes and embedded CRLF)
 // locally. Postal addresses, phone numbers and free text never leave this dialog.
-function selectCsv(raw,cols){
+function selectCsv(raw,cols,allowEmpty=false){
  const rows=[cols];let width=0,indexes,record=[],value='',quoted=false,closed=false;
  raw=raw.replace(/^\uFEFF/,'');
  function finishField(){record.push(value.trim());value='';closed=false}
@@ -172,7 +213,7 @@ function selectCsv(raw,cols){
  }
  if(quoted)throw Error('CSVの引用符が閉じていません');
  if(record.length||value||closed)finishRow();
- if(rows.length===1)throw Error('CSVに明細がありません');
+ if(rows.length===1 && (!allowEmpty||!indexes))throw Error('CSVに明細がありません');
  return rows;
 }
 function list(){
@@ -196,6 +237,7 @@ const tiers=['優先確認','移行保留','個別照合','直近3回一致'];
 function auditText(r){
  const lines=[r.reason,...r.flags].filter(Boolean);
  const yen=n=>n==null?'未確認':n.toLocaleString('ja-JP')+'円';
+ for(const b of r.planned||[])lines.push('請求予定 '+b.due+'　'+yen(b.amount)+' '+b.status);
  const first=r.initial;
  if(first){
   if(first.id){
@@ -218,20 +260,89 @@ function auditCsv(rows,date){
  const records=rows.map(r=>[date,r.id,r.email,r.kind,r.review,r.tier,r.next,auditText(r).replace(/\n/g,' ／ '),
    ...r.recent.flatMap(m=>[m.due,m.paid,m.count,m.amount]),r.initial?.id,r.initial?.paid,r.initial?.actual,r.initial?.expected,r.initial?.sameDay,
    '','','','','']);
+ return csvText([titles,...records]);
+}
+function csvText(rows){
  const quote=v=>{
   const raw=String(v??'');
   const safe=/^[\s\u0000-\u001F]*[=+\-@＝＋－＠]/.test(raw)?"'"+raw:raw;
   return '"'+safe.replace(/"/g,'""')+'"';
  };
- return '\uFEFF'+[titles,...records].map(r=>r.map(quote).join(',')).join('\r\n')+'\r\n';
+ return '\uFEFF'+rows.map(r=>r.map(quote).join(',')).join('\r\n')+'\r\n';
 }
+let coverageRows=[],coverageShown=[];
+const important=['カード追加','下書き金額差','予定なし','本人照合','重複','繰越','金額差','0円','在籍要確認','氏名候補','退会申請'];
+function setupCoverage(data,emails){
+ const panel=$('#coverageSummary'),view=data.coverage;
+ panel.hidden=false;
+ if(!view){
+  panel.textContent='請求予定は未照合です。契約の次回日だけでは、過去の日付や終了日がある請求が漏れる場合があります。';
+  return;
+ }
+ const t=view.totals;
+ coverageRows=view.rows.map(r=>({...r,email:emails.get(r.id)||''}));
+ const rank=r=>Math.min(important.length,...r.tags.map(v=>important.includes(v)?important.indexOf(v):important.length));
+ coverageRows.sort((a,b)=>rank(a)-rank(b)||a.id.localeCompare(b.id));
+ panel.textContent='請求予定の継続契約　'+t.members+' 名（カード '+t.card+' 名 ／ 口座振替 '+t.bank+' 名）　追加確認のカード '+t.extraMembers+' 名　実績3回一致後の金額差 '+t.price+' 件　マスター要確認 '+t.unmatched+' 行';
+ $('#openCoverage').hidden=false;$('#openCoverage').disabled=false;
+ $('#coverageNote').textContent=auditDate+' 基準　全契約 '+t.all+' 件 ／ 請求 '+t.bills+' 明細（単発 '+t.singles+' 件を除外） ／ 継続 '+t.contracts+' 契約　メール不備 '+t.invalid+' 契約。人数は有効なメール数。0円・繰越・終了日ありを含みます。';
+ const options=$('#coverageFilter');
+ options.replaceChildren(new Option('全て',''));
+ const labels=new Set(['請求予定あり','カード','口座振替',...important,...coverageRows.flatMap(r=>r.tags)]);
+ for(const label of labels){
+  const n=coverageRows.filter(r=>r.tags.includes(label)).length;
+  if(n)options.add(new Option(label+' '+n,label));
+ }
+ const counters=$('#coverageNumbers');counters.replaceChildren();
+ for(const [title,n,key] of [['継続の請求予定',t.members+' 名','請求予定あり'],['カード追加確認',t.extra+' 契約','カード追加'],
+    ['直近3回と予定額が相違',t.price+' 契約','下書き金額差'],['在籍マスター要確認',t.unmatched+' 行','在籍要確認']]){
+  const button=document.createElement('button'),value=document.createElement('b');
+  button.type='button';button.dataset.filter=key;value.textContent=n;button.append(title,value);
+  if(key!=='請求予定あり' && n)button.className='warn';
+  button.disabled=!n;
+  button.onclick=()=>{options.value=key;$('#coverageSearch').value='';listCoverage()};
+  counters.append(button);
+ }
+ options.value='';$('#coverageSearch').value='';
+}
+function listCoverage(){
+ const filter=$('#coverageFilter').value,key=$('#coverageSearch').value.toLowerCase().trim();
+ for(const btn of $('#coverageNumbers').children)btn.classList.toggle('current',btn.dataset.filter===filter);
+ coverageShown=coverageRows.filter(r=>(!filter||r.tags.includes(filter))&&
+  (!key||[r.id,r.email,r.kind,r.method,...r.issues,...r.lines,...r.bills.map(b=>b.bill)].some(v=>String(v).toLowerCase().includes(key))));
+ $('#coverageCount').textContent=coverageShown.length+' 行';$('#coverageExport').disabled=!coverageShown.length;
+ const body=$('#coverageRows');body.replaceChildren();$('#coverageTable').scrollTop=0;
+ const yen=n=>n==null?'―':n.toLocaleString('ja-JP')+'円';
+ for(const r of coverageShown){
+  const tr=body.insertRow();if(r.issues.length)tr.className='warn';
+  const schedule=r.bills.map(b=>b.due+'\n'+yen(b.amount)+(b.status?'（'+b.status+'）':'')).join('\n');
+  const who=[r.email,r.lines.length?'マスター '+r.lines.join('、')+' 行目':''].filter(Boolean).join('\n');
+  const info=[r.end?'終了日 '+r.end:'',...r.issues].filter(Boolean);
+  const label=r.tags.includes('カード追加')?'追加確認':r.tags.includes('下書き金額差')?'予定額相違':r.id?r.method:r.tags[0];
+  for(const text of [label+'\n'+[r.kind,r.id].join(' '),who||'―',(r.next||'―')+'\n'+yen(r.reference),schedule||'―',
+   info.join('・')||'請求予定あり'])tr.insertCell().textContent=text;
+ }
+}
+function coverageCsv(rows){
+ const titles=['基準日','契約番号','契約メール','マスター行','商品区分','支払方法','確認区分','契約の次回日','契約終了日',
+  '直近カード実績額','請求番号','決済予定日','予定額','状態','確認事項'];
+ const records=rows.flatMap(r=>(r.bills.length?r.bills:[{}]).map(b=>[auditDate,r.id,r.email,r.lines.join(' / '),r.kind,r.method,
+  r.tags.join('・'),r.next,r.end,r.reference,b.bill,b.due,b.amount,b.status,r.issues.join('・')]));
+ return csvText([titles,...records]);
+}
+$('#openCoverage').onclick=()=>{$('form').hidden=true;$('#mainResults').hidden=true;$('#coveragePanel').hidden=false;listCoverage()};
+$('#coverageBack').onclick=()=>{$('form').hidden=false;$('#mainResults').hidden=false;$('#coveragePanel').hidden=true};
+$('#coverageSearch').oninput=listCoverage;$('#coverageFilter').onchange=listCoverage;
+$('#coverageExport').onclick=()=>{
+ if(coverageShown.length)downloadCsv(coverageCsv(coverageShown),'TFG_請求予定照合_'+auditDate+'.csv');
+};
 function setupAudit(data,emails){
  auditDate=$('#asof').value;
  audit=(data.audit||[]).map(r=>({...r,email:emails.get(r.id)||''})).sort((a,b)=>
   tiers.indexOf(a.tier)-tiers.indexOf(b.tier)||a.next.localeCompare(b.next)||a.id.localeCompare(b.id));
  $('#openAudit').hidden=!audit.length;$('#openAudit').disabled=false;
- $('#draftOpen').disabled=!data.leaveChecked||!data.withdrawalsChecked;
- $('#draftOpen').title=$('#draftOpen').disabled?'退会申請と休会届の照合後に利用できます':'';
+ $('#draftOpen').disabled=!data.coverage||!data.leaveChecked||!data.withdrawalsChecked;
+ $('#draftOpen').title=$('#draftOpen').disabled?'請求予定・退会申請・休会届の照合後に利用できます':'';
  $('#auditTier').replaceChildren(new Option('全件',''));
  $('#totals').replaceChildren();
  for(const tier of tiers){
@@ -243,7 +354,7 @@ function setupAudit(data,emails){
  $('#auditTier').value=audit.some(r=>r.tier==='優先確認')?'優先確認':'';
  $('#auditNote').textContent=auditDate+' 基準　'+audit.length+' 契約　'+
   (data.leaveChecked?'休会届を照合':'休会届は未照合')+' ／ '+(data.withdrawalsChecked?'退会申請を照合':'退会申請は未照合')+
-  '。点検結果は請求の承認を意味しません。';
+  (data.coverage?' ／ 請求予定を照合。追加確認の契約は「請求予定との照合」に表示。':' ／ 請求予定は未照合。下書きは保存できません。');
 }
 function listAudit(){
  const tier=$('#auditTier').value,key=$('#auditSearch').value.trim().toLowerCase();
@@ -263,9 +374,12 @@ $('#backToList').onclick=()=>{$('form').hidden=false;$('#auditPanel').hidden=tru
 $('#auditSearch').oninput=listAudit;$('#auditTier').onchange=listAudit;
 $('#auditExport').onclick=()=>{
  if(!shown.length)return;
+ downloadCsv(auditCsv(shown,auditDate),'TFG_切替前点検_'+auditDate+'_'+shown.length+'件.csv');
+};
+function downloadCsv(contents,filename){
  const link=document.createElement('a');
- link.href=URL.createObjectURL(new Blob([auditCsv(shown,auditDate)],{type:'text/csv;charset=utf-8'}));
- link.download='TFG_切替前点検_'+auditDate+'_'+shown.length+'件.csv';
+ link.href=URL.createObjectURL(new Blob([contents],{type:'text/csv;charset=utf-8'}));
+ link.download=filename;
  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 };
 let draftSource=null,draftView=null,draftVersion=0;
@@ -312,7 +426,8 @@ function draftRequest(save){
   }
   const emails=new Map(audit.map(r=>[r.id,r.email]));
   draftView={...data,items:data.items.map(r=>({...r,email:r.status==='再照合'?'':emails.get(r.id)||''}))};
-  msg.textContent=data.asOf+' 基準　カード継続 '+data.total+' 件のうち直近3回一致 '+data.matched+' 件　／　再照合 '+data.held+' 件'+
+  msg.textContent=data.asOf+' 基準　カード請求予定 '+data.card+' 名　／　追加確認 '+data.extra+' 契約・直近3回と予定額の相違 '+data.price+' 契約は追加対象外'+
+   '\n一次点検 '+data.total+' 契約のうち請求予定も一致 '+data.matched+' 件　／　再照合 '+data.held+' 件'+
    '\n追加予定 '+data.add+' 契約（'+data.members+' 名）　会費 '+(data.add-data.locker)+' 件・ロッカー '+data.locker+' 件　／　保存済み　確認待ち '+data.pending+' 件・入力点検済 '+data.checked+' 件';
   $('#draftFilter').replaceChildren(new Option('全件',''));
   for(const k of ['追加予定','再照合','確認待ち','入力点検済']){
@@ -348,7 +463,7 @@ function showChecks(proposals,emails){
 }
 $('#options').onchange=()=>{
  $('#apply').disabled=!Array.from(document.querySelectorAll('#options input')).some(el=>el.checked!==el.defaultChecked);
- $('#openAudit').disabled=!$('#apply').disabled;
+ $('#openAudit').disabled=!$('#apply').disabled;$('#openCoverage').disabled=!$('#apply').disabled;
 };
 $('#view').onchange=()=>{$('#search').value='';list()};
 $('#filter').onchange=list;$('#search').oninput=list;
@@ -357,7 +472,7 @@ function render(data,emails){
  // Show the address already in the local CSV. Differences stay anonymous.
  if(c){
   showChecks(data.proposals||[],emails);
-  setupAudit(data,emails);
+  setupAudit(data,emails);setupCoverage(data,emails);
   const urgent=new Set(audit.filter(r=>r.tier==='優先確認').map(r=>r.id));
   result=result.map(row=>{
    const copy=row.slice();
@@ -381,8 +496,8 @@ function render(data,emails){
  else if(counts.some(r=>r[0]==='要確認'))$('#filter').value='要確認';
  done(counts.map(r=>r.join(' ')+'件').join('　')+(c?
   '\n契約 '+c.contracts+' 件中、履歴あり '+c.matched+' 件　決済 '+c.charges+' 件（成功 '+c.paid+' ／ 失敗 '+c.failed+' ／ 返金日あり '+c.refunded+'）'+
-  '\n基準日以降のカード継続 '+c.upcoming+' 件（会費 '+c.membership+' ／ ロッカー '+c.locker+' ／ 継続休会 '+c.pause+'）　復会日不一致 '+c.pauseConflict+' 件'+
-  '\n移行候補 '+a.candidates+' 契約（'+a.members+' 名）　保留 '+a.held+' 契約（うち本人照合 '+a.identity+' 件・メール重複 '+a.duplicates+' 件）'+
+  '\n契約中CSVの次回日によるカード継続 '+c.upcoming+' 件（会費 '+c.membership+' ／ ロッカー '+c.locker+' ／ 継続休会 '+c.pause+'）　復会日不一致 '+c.pauseConflict+' 件'+
+  '\n一次判定の移行候補 '+a.candidates+' 契約（'+a.members+' 名）　保留 '+a.held+' 契約（うち本人照合 '+a.identity+' 件・メール重複 '+a.duplicates+' 件）'+
   (audit.some(r=>r.tier==='優先確認')?'\n切替前に優先確認 '+audit.filter(r=>r.tier==='優先確認').length+' 件（移行候補を含む）。「切替前点検を開く」で確認してください。':'')+
   (related?'\n重複関連　移行照合に反映 '+a.applied+' 件　口座振替を含む同種契約 '+a.bankGroups+' 組（判定で絞り込み）':'')+
   (changes===null?'':'\n前回との差分 '+changes.length+' 件　「表示」で決済日の変更や一覧への追加・削除を確認できます。')+
@@ -414,7 +529,14 @@ async function compare(decisions){
    if(current!==serial)return;
    data.previous=selectCsv(raw,pandaColumns.members);
   }
-  const emails=new Map((data.contracts||[]).slice(1).map(r=>[r[0],r[6].toLowerCase()]));
+  if(panda)for(const id of ['allContracts','currentBills','futureBills']){
+   const file=$('#'+id+' input').files[0];
+   if(!file)continue;
+   const raw=new TextDecoder($('#encoding').value,{fatal:true}).decode(await file.arrayBuffer());
+   if(current!==serial)return;
+   data[id]=selectCsv(raw,id==='allContracts'?pandaColumns.members:billColumns,id!=='allContracts');
+  }
+  const emails=new Map((data.allContracts||data.contracts||[]).slice(1).map(r=>[r[0],r[6].toLowerCase()]));
   const runner=google.script.run.withSuccessHandler(v=>{if(current===serial){draftSource=panda?data:null;render(v,emails)}}).withFailureHandler(e=>{if(current===serial)done(e.message,true)});
   if(panda)runner.tfgPandaPreview(data);else runner.tfgMigrationPreview(data);
  }catch(e){if(current===serial)done(e.message||'CSVの文字コードとファイルを確認してください',true)}

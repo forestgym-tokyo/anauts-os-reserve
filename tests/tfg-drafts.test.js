@@ -6,7 +6,7 @@ const email='sample+gym@example.org';
 const fee='レギュラー会員',locker='プライベートロッカー';
 function fixture(){
   const ctx={};
-  for (const name of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover','TfgDrafts'])
+  for (const name of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover','TfgCoverage','TfgDrafts'])
     vm.runInNewContext(fs.readFileSync('gas/'+name+'.gs','utf8'),ctx);
   const ledger=[['member','email','JPY','first_date','command','status','state','error','product']];
   const book=draftBook(ledger);
@@ -26,9 +26,12 @@ function fixture(){
     releaseLock(){assert.ok(state.locked);state.locked=false}})};
   const contracts=[['契約番号','商品','名前','開始日','終了日','次回決済日','メールアドレス']];
   const charges=[['請求番号','会員','契約番号','商品','支払い方法','金額','決済予定日','決済実行日','結果','返金日']];
-  const input={asOf:state.today,contracts,charges};
+  const headers=['請求番号','会員','契約番号','商品','支払い方法','決済予定日','決済金額','状態'];
+  const input={asOf:state.today,contracts,charges,allContracts:contracts,currentBills:[headers],futureBills:[headers]};
+
   function add(id,item=fee,amount='4950',address=email) {
     contracts.push([id,item+' - クレジット決済','架空会員','2026-01-01','','2026-12-27',' '+address.toUpperCase()+' ']);
+    input.currentBills.push(['990'+contracts.length,'架空会員',id,item,'クレジットカード','2026-12-27',amount,'']);
     for (const m of ['09','10','11']) {
       const date='2026-'+m+'-27';
       charges.push([String(charges.length),'架空会員',id,item,'クレジットカード',amount,date,date,'成功','']);
@@ -84,7 +87,7 @@ test('missing sources, invalid header, non-admin and unsafe product strings fail
   for (const change of [
     f=>f.state.user='',f=>f.state.withdrawal=false,f=>f.withdrawal[0][0]='wrong',
     f=>f.props.TFG_SUSPENSION_BOOK_ID='',f=>f.leaves[0][0]='wrong',f=>f.ledger[0][8]='wrong',
-    f=>{f.contracts[1][1]='='+f.contracts[1][1];for(const r of f.charges.slice(1))r[3]='='+r[3]}
+    f=>{f.input.currentBills[1][3]='='+fee;f.contracts[1][1]='='+f.contracts[1][1];for(const r of f.charges.slice(1))r[3]='='+r[3]}
   ]) {
     const f=fixture();change(f);
     assert.throws(f.preview);assert.equal(f.values(),undefined);
@@ -114,7 +117,7 @@ test('old source rows stay intact on reimport, including when an ID or agreement
   assert.equal(JSON.stringify(f.values()[1]),before);
   f.charges[1][0]='444';
   assert.equal(f.preview().held,1);
-  f.contracts[1][0]='9';
+  f.contracts[1][0]='9';f.input.currentBills[1][2]='9';
   for (const r of f.charges.slice(1)) if(r[2]==='0007')r[2]='9';
   const changed=f.preview();
   assert.equal(changed.add,0);assert.equal(changed.held,2);
@@ -153,4 +156,146 @@ test('paid-through month, old stop, first debit, price and terms are independent
   }
   row[13]='5940';row[16]='長期継続割引への移行を確認';
   assert.equal(f.preview().checked,1);assert.equal(f.ledger.length,1);assert.equal(f.preview().add,0);
+});
+
+test('bills recover ended and past-date contracts, preserve zero yen and separate carryover from membership',()=>{
+  const f=fixture(),{input,ctx}=f;
+  const member=(address,name)=>f.master.push([address,name,'ACT','カード','FALSE']);
+  member('past@example.org','旧日付');
+  member('last@example.org','最終会員');
+  member('bank@example.org','振替会員');
+  member('pause@example.org','復会会員');
+  f.contracts.push(['8',fee+' - クレジット決済','旧日付','2026-01-01','','2026-06-27','past@example.org'],
+    ['9',fee+' - 口座振替','振替会員','2026-01-01','','2026-12-27','bank@example.org'],
+    ['10',fee+' - クレジット決済','復会会員','2026-01-01','','2027-01-27','pause@example.org'],
+    ['11','初月日割会費 - クレジット決済（単発決済）','単発会員','2026-12-15','','','once@example.org']);
+  input.allContracts=[...f.contracts,['12',fee+' - クレジット決済','最終会員','2025-11-02','2026-12-14','2026-12-27','last@example.org']];
+  f.withdrawal.push(['last@example.org','2027-01-31']);
+  input.currentBills.push(['101','旧日付','8',fee,'クレジットカード','2026-12-27','0',''],
+    ['102','振替会員','9',fee,'口座振替','2026-12-27','5940',''],
+    ['103','振替会員','9',fee,'口座振替','2026-12-27','4950','繰越'],
+    ['104','単発会員','11','初月日割会費','クレジットカード','2026-12-18','550',''],
+    ['105','最終会員','12',fee,'クレジットカード','2026-12-27','5940','']);
+  f.charges.push(['103','振替会員','9',fee,'口座振替','4950','2026-12-27','2026-11-27','失敗','']);
+  input.futureBills.push(['106','復会会員','10',fee,'クレジットカード','2027-01-27','4950','']);
+  const {coverage:{totals:t,rows}}=ctx.tfgPandaPreview(input);
+  const row=id=>rows.find(r=>r.id===id);
+  assert.equal(t.members,5);assert.equal(t.card,4);assert.equal(t.bank,1);
+  assert.equal(t.singles,1);assert.equal(t.bills,7);assert.equal(t.contracts,5);
+  assert.equal(t.extra,2);assert.equal(t.extraMembers,2);assert.equal(t.missing,0);
+  assert.ok(row('8').tags.includes('カード追加'));assert.equal(row('8').bills[0].amount,0);
+  assert.ok(row('8').tags.includes('日付相違'));assert.ok(row('8').tags.includes('0円'));
+  assert.equal(row('9').bills.length,2);assert.ok(row('9').tags.includes('繰越'));
+  assert.equal(row('10').bills[0].due,'2027-01-27');assert.equal(row('11'),undefined);
+  assert.ok(row('12').tags.includes('退会申請'));assert.ok(row('12').tags.includes('終了等'));
+  assert.doesNotMatch(JSON.stringify(rows),/@|最終会員|早期退会/);
+  assert.equal(f.preview().add,1);f.save();assert.equal(f.values()[1][0],'0007');
+});
+
+test('changed amount is held even after three equal receipts, with a separate locker on the same email',()=>{
+  const f=fixture();f.add('8',locker,'1100');
+  const v=f.preview();
+  f.input.currentBills[1][6]='5940';
+  const report=f.ctx.tfgPandaPreview(f.input);
+  assert.equal(report.coverage.totals.members,1);
+  assert.equal(report.coverage.totals.price,1);
+  assert.equal(report.coverage.rows[0].reference,4950);
+  assert.equal(report.coverage.rows[0].bills[0].amount,5940);
+  assert.equal(report.audit[0].tier,'個別照合');
+  assert.ok(report.audit[0].flags.some(s=>s.includes('予定額')));
+  assert.throws(()=>f.save(v),/変わりました/);
+  const current=f.preview();assert.equal(current.add,1);assert.equal(current.locker,1);
+  f.save(current);assert.equal(f.values()[1][0],'8');
+  f.input.currentBills[2][6]='1650';
+  assert.equal(f.preview().held,1);
+  assert.match(f.preview().items[0].issues.join(' '),/予定額/);
+  assert.equal(f.values()[1][6],'1100');
+});
+
+test('incomplete uploads cannot save via the server, missing schedules and duplicates remain visible',()=>{
+  const f=fixture();
+  const {currentBills,futureBills,allContracts,...base}=f.input;
+  assert.equal(f.ctx.tfgPandaPreview(base).coverage,undefined);
+  assert.throws(()=>f.ctx.tfgMigrationDraftPreview(base),/3ファイル/);
+  assert.throws(()=>f.ctx.tfgMigrationDraftSave({...base,confirmed:true,token:'fake',coverage:{}}),/3ファイル/);
+  assert.throws(()=>f.ctx.tfgPandaPreview({...base,currentBills}),/3ファイル/);
+  const before=f.preview();
+  currentBills[1][0]='789';
+  assert.throws(()=>f.save(before),/変わりました/);
+  currentBills.push(['799',...currentBills[1].slice(1)]);
+  assert.equal(f.preview().add,0);
+  assert.ok(f.ctx.tfgPandaPreview(f.input).coverage.rows[0].tags.includes('重複'));
+  currentBills.splice(1);
+  const result=f.ctx.tfgPandaPreview(f.input);
+  assert.equal(result.coverage.totals.missing,1);
+  assert.equal(result.coverage.totals.unmatched,1);
+  assert.equal(result.audit[0].tier,'移行保留');
+  assert.equal(f.preview().add,0);
+});
+
+test('bill identity, date, zero, payment method and receipt conflicts block unverified drafts',()=>{
+  for (const [i,v] of [[1,'別人'],[3,locker],[4,'手動'],[4,'口座振替'],[5,'2026-12-28'],[6,'0'],[7,'繰越'],[7,'未確認'],[0,'1']]){
+    const f=fixture();f.input.currentBills[1][i]=v;
+    assert.equal(f.preview().add,0);
+  }
+  const f=fixture();
+  f.input.allContracts=[...f.contracts,['55',fee+' - クレジット決済','架空会員','2025-01-01','2026-12-01','2026-12-27',email]];
+  f.input.currentBills.push(['800','架空会員','55',fee,'クレジットカード','2026-12-27','4950','']);
+  assert.equal(f.preview().add,0);
+  assert.equal(f.ctx.tfgPandaPreview(f.input).coverage.totals.members,1);
+});
+
+test('bad exports fail before an append and a claim never joins another source by email',()=>{
+  for (const change of [
+    f=>f.input.currentBills[1][6]='-20',f=>f.input.currentBills[1][6]='4,950',
+    f=>f.input.currentBills[1][2]='7',f=>f.input.currentBills[1][5]='2027-01-27',
+    f=>f.input.futureBills.push(['999',...f.input.currentBills[1].slice(1)]),
+    f=>f.input.currentBills.push(f.input.currentBills[1].slice()),
+    f=>f.input.allContracts=[...f.contracts,f.contracts[1]],
+    f=>f.input.allContracts=[f.contracts[0],['0007',...f.contracts[1].slice(1,6),'wrong@example.org']],
+    f=>f.charges.push(['700','架空会員','999',fee,'クレジットカード','4950','2026-10-27','2026-10-27','成功','']),
+    f=>{f.input.allContracts=[...f.contracts,['123',...f.contracts[1].slice(1)]];f.input.currentBills[1][0]='1';f.input.currentBills[1][2]='123'}
+  ]){
+    const f=fixture();change(f);assert.throws(f.preview);assert.equal(f.values(),undefined);
+  }
+});
+
+test('reverse check separates requests, unsettled identity and active rows without bills, and never exposes master contacts',()=>{
+  const f=fixture();
+  f.master[0].push('adminUnlimited');f.master[1][0]='changed@example.org';f.master[1].push('');
+  f.master.push(['unmatched@example.org','別会員','ACT','','',''],['ended@example.org','過去会員','ACT','','',''],
+    ['leave@example.org','退会会員','ACT','','',''],['','連絡先なし','ACT','','',''],
+    ['admin@example.org','担当者','ACT','','','1'],['former@example.org','旧会員','','','','']);
+  f.withdrawal.push(['leave@example.org','2026-11-30']);
+  f.input.allContracts=[...f.contracts,['900',fee+' - クレジット決済','過去会員','2025-01-01','2026-11-21','','ended@example.org']];
+  const {coverage:{rows,totals}}=f.ctx.tfgPandaPreview(f.input);
+  assert.equal(totals.unmatched,3);assert.equal(totals.identity,1);assert.equal(totals.withdrawals,1);
+  assert.ok(rows.some(r=>r.tags.includes('氏名候補')&&r.lines[0]===2));
+  assert.ok(rows.some(r=>r.tags.includes('管理者設定')&&r.lines[0]===7));
+  assert.ok(rows.some(r=>r.issues.join().includes('終了日あり')&&r.lines[0]===4));
+  assert.equal(f.preview().add,0);assert.doesNotMatch(JSON.stringify(rows),/@|会員番号|架空会員|退会会員|過去会員/);
+});
+
+test('batch projection keeps unique card emails distinct from contractual and bill counts',()=>{
+  const f=fixture();
+  const other=720;
+  for (let i=0;i<other;i++) {
+    const addr='member'+i+'@example.org';
+    f.master.push([addr,'架空会員','ACT','カード','FALSE']);
+    f.add(String(i+1000),fee,'4840',addr);
+    if (i%60===0) f.input.currentBills.at(-1)[6]='5940';
+    if (i%100===0) f.add(String(i+3000),locker,'1100',addr);
+  }
+  const report=f.ctx.tfgPandaPreview(f.input);
+  const t=report.coverage.totals;
+  assert.equal(t.card,other+1);assert.equal(t.members,other+1);
+  assert.equal(t.contracts,other+1+8);assert.equal(t.bills,t.contracts);
+  assert.equal(t.price,12);
+  const plan=f.preview();
+  assert.equal(plan.add,t.contracts-t.price);
+  assert.equal(plan.members,other+1-12+3);
+  f.save(plan);
+  assert.equal(f.values().length,plan.add+1);
+  assert.ok(f.values().slice(1).every(row=>row[2]==='ロッカー' || row[0]==='0007' || (Number(row[0])-1000)%60!==0));
+  assert.equal(f.preview().add,0);
 });

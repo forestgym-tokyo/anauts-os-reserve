@@ -3,7 +3,7 @@ const {chromium}=require('playwright');
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {draftBook,sheet}=require('./tfg-draft-sheets.cjs');
 const ctx={};
-for(const f of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover','TfgDrafts'])vm.runInNewContext(fs.readFileSync('gas/'+f+'.gs','utf8'),ctx);
+for(const f of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgMigration','TfgCutover','TfgCoverage','TfgDrafts'])vm.runInNewContext(fs.readFileSync('gas/'+f+'.gs','utf8'),ctx);
 let rows=[['member','email','JPY','first_date','command','status','state','error','product']];
 const p={getProperty:k=>({ANAUTS_STRIPE_MODE:'test',ANAUTS_STRIPE_TEST_EMAIL:'sample@example.org',ANAUTS_RETURN_URL:'https://example.org/'})[k]||''};
 const master=[['memberNo','email','status','支払方法','name'],['000001','sample@example.org','ACT','カード','試験会員']];
@@ -192,11 +192,57 @@ ctx.SpreadsheetApp={openById:id=>({getSheetByName:n=>id==='leave'?leaves:n==='ma
 ctx.tfgRateContext_=()=>({today:'2026-12-18',user:'test@example.org',p:{getProperty:k=>k==='TFG_SUSPENSION_BOOK_ID'?'leave':''}});
 const ledgerBefore=JSON.stringify(rows);
 await page.click('form button');await page.click('#openAudit');
+assert.equal(await page.isDisabled('#draftOpen'),true);
+await page.click('#backToList');
+master.push(['','rate@example.org','ACT','カード','更新会員','2025-12-12','','登録済','FALSE'],
+ ['','next@example.org','ACT','カード','翌月会員','','','','FALSE'],
+ ['','closed@example.org','ACT','カード','退会会員','','','','FALSE']);
+const sourceContracts=await page.evaluate(()=>document.querySelector('#members input').files[0].text())+
+ '\n707,レギュラー会員 - クレジット決済,更新会員,2025-12-12,,2026-12-27,rate@example.org'+
+ '\n708,レギュラー会員 - 口座振替,翌月会員,2025-10-01,,2027-01-27,next@example.org';
+const historyText=await page.evaluate(()=>document.querySelector('#history input').files[0].text());
+await upload('members',sourceContracts);
+await upload('history',historyText+['09','10','11'].map((m,i)=>'\n'+(61+i)+',更新会員,707,レギュラー会員,クレジットカード,4840,2026-'+m+'-27,2026-'+m+'-27,成功,').join(''));
+const billHeader='請求番号,会員番号,会員,契約番号,商品,支払い方法,決済予定日,決済金額,状態,備考\n';
+await upload('allContracts',sourceContracts+'\n706,レギュラー会員 - クレジット決済,退会会員,2026-01-01,2026-12-14,2026-12-27,closed@example.org');
+await upload('currentBills',billHeader+
+ '500,private,架空会員,701,レギュラー会員,クレジットカード,2026-12-27,4950,,private\n'+
+ '501,private,テスト会員,702,レギュラー会員,クレジットカード,2026-12-27,4950,,private\n'+
+ '502,private,架空会員,704,プライベートロッカー,クレジットカード,2026-12-27,1100,,private\n'+
+ '503,private,退会会員,706,レギュラー会員,クレジットカード,2026-12-27,5940,,private\n'+
+ '504,private,更新会員,707,レギュラー会員,クレジットカード,2026-12-27,5940,,private');
+await upload('futureBills',billHeader+'505,private,翌月会員,708,レギュラー会員,口座振替,2027-01-27,5940,,private');
+await page.click('form button');await page.click('#openCoverage');
+assert.match(await page.innerText('#coverageSummary'),/カード 4 名.*口座振替 1 名.*追加確認のカード 1 名.*金額差 1 件/);
+assert.match(await page.innerText('#coverageNote'),/全契約 8 件.*請求 6 明細/);
+assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+if(process.env.COVERAGE_SCREENSHOT)await page.screenshot({path:process.env.COVERAGE_SCREENSHOT});
+await page.click('#coverageNumbers button[data-filter="カード追加"]');
+assert.equal(await page.locator('#coverageRows tr').count(),1);
+assert.match(await page.innerText('#coverageRows'),/closed@example.org/);
+assert.match(await page.innerText('#coverageRows'),/5,940円/);
+assert.match(await page.innerText('#coverageRows'),/終了日 2026-12-14/);
+const [coverageFile]=await Promise.all([page.waitForEvent('download'),page.click('#coverageExport')]);
+const exported=fs.readFileSync(await coverageFile.path(),'utf8');
+assert.equal(exported.trim().split('\r\n').length,2);
+assert.match(exported,/closed@example.org/);assert.doesNotMatch(exported,/private|会員番号|退会会員|calm@/);
+await page.click('#coverageNumbers button[data-filter="下書き金額差"]');
+assert.equal(await page.locator('#coverageRows tr').count(),1);
+assert.match(await page.innerText('#coverageRows'),/4,840円[\s\S]*5,940円/);
+await page.click('#coverageNumbers button[data-filter="請求予定あり"]');
+assert.equal(await page.locator('#coverageRows tr').count(),6);
+await page.selectOption('#coverageFilter','口座振替');
+assert.match(await page.innerText('#coverageRows'),/2027-01-27/);
+await page.selectOption('#coverageFilter','予定なし');
+assert.match(await page.innerText('#coverageRows'),/705/);
+await page.fill('#coverageSearch','absent@');assert.equal(await page.isDisabled('#coverageExport'),true);
+await page.click('#coverageBack');await page.click('#openAudit');
+console.log('full coverage, ended contracts, reverse check, filters and minimal CSV OK');
 await page.click('#draftOpen');await page.waitForSelector('#draftSave');
 assert.equal(await page.isDisabled('#draftSave'),true);
 assert.match(await page.innerText('#draftMessage'),/追加予定 1 契約（1 名）/);
 assert.match(await page.innerText('#draftRows'),/calm@example.org/);
-assert.doesNotMatch(await page.innerText('#draftRows'),/fee@|unmatched@|704/);
+assert.doesNotMatch(await page.innerText('#draftRows'),/fee@|unmatched@|704|rate@|closed@|next@/);
 assert.equal(payment.tabs.TFG_MigrationDrafts,undefined);
 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
 await page.fill('#draftSearch','nobody@');assert.equal(await page.locator('#draftRows tr').count(),0);

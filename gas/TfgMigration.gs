@@ -66,7 +66,7 @@ function tfgMigrationCompare_(members,payments,master,contracts,withdrawals=new 
 }
 
 function tfgMigrationMaster_(data) {
-  const optional=['支払方法','name','note','未払金','スタート日','初月日割り会費','クレカ登録状況']
+  const optional=['支払方法','name','note','未払金','スタート日','初月日割り会費','クレカ登録状況','adminUnlimited']
     .filter(name=>data[0].some(h=>h.trim()===name));
   return tfgMigrationRows_(data,['email','status',...optional],true).map(row=>{
     const read=name=>optional.includes(name)?row[2+optional.indexOf(name)]:'';
@@ -74,6 +74,7 @@ function tfgMigrationMaster_(data) {
     const initial=read('初月日割り会費').replace(/^([1-9]\d{0,2}(,\d{3})+)$/,v=>v.replace(/,/g,''));
     const detail={line:row[row.length-1],start:tfgMasterDate_(read('スタート日')),
       amount:/^[1-9]\d{0,7}$/.test(initial)?Number(initial):0,card:read('クレカ登録状況')};
+    if (/^(1|TRUE)$/i.test(read('adminUnlimited'))) detail.admin=true;
     return [...row.slice(0,2),stripeBankDebit_(method,read('note'))?'口座振替':method,read('name'),read('未払金'),detail];
   });
 }
@@ -403,5 +404,11 @@ function tfgPandaSource_(input,{p,today},forDrafts=false) {
   const report=tfgPandaCompare_(contracts,charges,master,tfgMigrationLedger_(ledger),input.asOf,withdrawals,previous,input.decisions,tfgLeaveIndex_(p));
   if (!requests) report.proposals=[];
   report.withdrawalsChecked=!!requests;
-  return {report,contracts,charges};
+  const coverage=['allContracts','currentBills','futureBills'].filter(k=>input[k]!=null);
+  if ((forDrafts || coverage.length) && coverage.length!==3)
+    throw Error('請求予定の照合には契約一覧「全て」と請求一覧「今月決済」「来月以降」の3ファイルが必要です');
+  if (!coverage.length) return {report,contracts,charges};
+  const source=tfgCoverageSource_(input,contractCols,contracts,charges);
+  const plans=tfgCoverage_(source,report,master,withdrawals,input.asOf);
+  return {report,contracts,charges,plans};
 }
