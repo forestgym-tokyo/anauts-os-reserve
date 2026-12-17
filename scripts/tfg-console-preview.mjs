@@ -1,10 +1,12 @@
-// Self-contained offline build. Only synthetic ledger projections and the
-// pure campaign calculator enter this file. There is no Apps Script endpoint.
+// Both standalone builds ship without real contracts or payment data.
+// --review adds a local-only reader for user-selected Panda files.
 import {readFileSync,writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
+import {createPandaReader} from './tfg-panda-review.mjs';
+import {mountPandaScreen} from './tfg-panda-screen.mjs';
 const read=name=>readFileSync(new URL('../gas/'+name,import.meta.url),'utf8');
 
 function sample(ctx){
@@ -69,7 +71,30 @@ function sample(ctx){
   return snapshot;
 }
 
-export function buildTfgPreview(){
+// Share the same CSV column parser and product/email/date rules as the private
+// workbook, without embedding any of its RPCs, IDs, credentials or write paths.
+export function pandaHelpers(){
+  const ctx={};
+  for(const name of ['97_StripeRecurring','TfgBilling','TfgMigration'])
+    runInNewContext(read(name+'.gs'),ctx);
+  const csv=read('TfgMigration.html').match(/function selectCsv\([\s\S]*?\n}/);
+  if(!csv)throw Error('CSV parser not found');
+  runInNewContext(csv[0],ctx);
+  return Object.fromEntries(['selectCsv','stripeEmail_','tfgPandaProduct_','tfgValidDate_'].map(k=>[k,ctx[k]]));
+}
+
+function withPandaReview(html){
+  const markup=readFileSync(new URL('./tfg-panda-review.html',import.meta.url),'utf8');
+  const helpers=pandaHelpers();
+  const engine=Object.values(helpers).map(fn=>fn.toString()).join('\n');
+  const screen='<script>\n(()=>{\n'+engine+'\n'+createPandaReader.toString()+'\n'+mountPandaScreen.toString()+
+    '\nmountPandaScreen(createPandaReader({'+Object.keys(helpers).join(',')+'}));\n})();\n</script>';
+  return html.replace('<body>','<body><div id="pSample" hidden>')
+    .replace('<div id="source"', '<button id="pOpen" class="primary">実データ検証へ</button><div id="source"')
+    .replace('</body>',()=>'</div>'+markup+screen+'</body>');
+}
+
+export function buildTfgPreview({review=false}={}){
   const ctx={Utilities:{DigestAlgorithm:{},computeDigest:(_,text)=>createHash('sha256').update(text).digest(),
     base64EncodeWebSafe:value=>value.toString('base64url')}};
   for(const name of ['97_StripeRecurring','98_TfgRates','TfgBilling','TfgTransfers','TfgConsole'])
@@ -82,14 +107,16 @@ export function buildTfgPreview(){
     '\nconst rates=tfgRateOn_(window.TFG_DEMO.rates,input.created).values;'+
     '\nconst s=tfgCampaign_(input.created,input.start,input.benefit,rates);'+
     '\ntfgAmendSchedule_(s,input.pauses,input.lastMonth,input.created);return tfgScheduleSummary_(s);\n};\n</script>';
-  // The standalone page cannot send emails, upload a CSV or reach the private ledger.
+  // The standalone page cannot send data or reach the private ledger.
   const policy="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; form-action 'none'; base-uri 'none'";
-  return read('TfgConsole.html').replace('<!--OFFLINE_DATA-->',()=>payload)
+  const html=read('TfgConsole.html').replace('<!--OFFLINE_DATA-->',()=>payload)
     .replace('<head>','<head><meta http-equiv="Content-Security-Policy" content="'+policy+'">');
+  return review?withPandaReview(html):html;
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){
-  const html=buildTfgPreview();
+  const review=process.argv[2]==='--review';
+  const html=buildTfgPreview({review});
   if(process.argv[2]==='--serve'){
     const server=createServer((req,res)=>{
       const file=req.url==='/TFG-console.html';
@@ -105,7 +132,8 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
     });
     server.listen(3000,'0.0.0.0',()=>console.log('TFG preview ready on port 3000'));
   }else{
-    if(!process.argv[2])throw Error('出力ファイル名または --serve を指定してください');
-    writeFileSync(process.argv[2],html,{flag:'wx',mode:0o600});
+    const target=process.argv[review?3:2];
+    if(!target)throw Error('出力ファイル名または --serve を指定してください');
+    writeFileSync(target,html,{flag:'wx',mode:0o600});
   }
 }

@@ -1,0 +1,199 @@
+<style>
+#panda .brand{height:70px}
+#panda .p-badge{display:inline-flex;align-items:center;gap:7px}
+#panda .p-badge .icon{width:15px;height:15px}
+#panda .top{flex-wrap:wrap;gap:6px}
+#panda .top .row{gap:8px}
+#panda .foot{position:static;padding:14px 0}
+#panda #pIntro{max-width:840px;margin:12px auto}
+#panda .p-lead{font-size:14px;color:#556b80;line-height:1.8;margin:8px 0 22px}
+#panda .p-upload{padding:24px}
+#panda #pDrop{display:flex;flex-direction:column;align-items:center;text-align:center;background:#f4faf9;border:1.5px dashed #88b7b0;border-radius:12px;padding:26px 16px;gap:10px}
+#panda #pDrop.drag{background:#d5f3eb;border-color:#157469}
+#panda .p-file-icon{color:#0b7667;background:#deeee8;border:1px solid #cfe5dc;border-radius:14px;width:51px;height:51px;display:grid;place-items:center;margin-bottom:2px}
+#panda .p-file-icon svg{width:27px;height:27px}
+#panda #pDrop .primary{padding:10px 22px}
+#panda .p-options{display:grid;grid-template-columns:1fr 1fr;margin-top:20px;gap:20px}
+#panda .p-options>div{border-left:3px solid #badbd5;padding-left:14px;line-height:1.8;font-size:13px;color:#536b80}
+#panda .p-options b{display:block;color:var(--ink);margin-bottom:3px}
+#panda #pFiles>div{display:flex;align-items:center;gap:7px;border-bottom:1px solid var(--line);padding:9px 0;font-size:13px}
+#panda #pFiles span{overflow-wrap:anywhere;min-width:0}
+#panda #pFiles button{margin-left:auto;min-height:28px;padding:4px 9px;font-size:12px}
+#panda #pReady{margin-top:12px}
+#panda .p-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-top:14px}
+#panda #pProblem{margin:14px 0 0;overflow-wrap:anywhere}
+#panda #pRun{min-width:158px;padding:10px 15px}
+#panda .p-safety{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.85;margin-top:18px;color:#506679}
+#panda .p-safety .icon{color:var(--sea);margin-top:4px}
+#panda nav button:disabled{opacity:.54}
+#panda #pCards .tile{gap:3px}
+#panda #pCards button:hover{border-color:#7eafa5;background:white}
+#panda #pCards .tile strong{font-size:clamp(20px,1.9vw,28px)}
+#panda #pCards .tile small{font-size:11px}
+#panda .p-summary{margin-bottom:16px;word-break:break-word;font-size:12px}
+#panda #pWarning{background:#fff6e7;color:#844913;border:1px solid #f1dfbf;margin:0 0 16px;padding:11px 15px;border-radius:10px;font-size:13px}
+#panda #pWarning button{font-size:12px;color:inherit;min-height:24px;padding:3px 8px;border-color:#dcc7a1;margin:0 0 0 6px}
+#panda .p-filter{justify-content:flex-start;gap:8px}
+#panda .p-filter input,#panda .p-filter select{min-width:0}
+#panda #pSearch{width:245px}
+#panda #pReset{margin-left:auto}
+#panda #pReason{max-width:100%}
+#panda #pHistoryPanel{scroll-margin-top:100px}
+#panda #pJump{font-size:12px;padding:6px 9px;color:var(--sea)}
+#panda .p-count{font-size:13px;font-weight:500;color:var(--quiet)}
+#panda #pResults{table-layout:fixed}
+#panda #pResults td,#panda #pResults th{white-space:normal;overflow-wrap:anywhere;padding:12px 13px}
+#panda #pResults td small{color:#62758c;font-size:12px}
+#panda #pResults td:first-child{width:25%}
+#panda #pResults th:first-child{width:25%}
+#panda #pResults td:last-child,#panda #pResults th:last-child{text-align:right}
+#panda .p-hit{border:0;background:transparent;display:inline;color:#0e544d;text-align:left;white-space:normal;min-height:auto;padding:0;overflow-wrap:anywhere}
+#panda .p-hit:hover{text-decoration:underline}
+#panda #pResults tr[data-person]{cursor:pointer}
+#panda #pResults tr[data-person]:hover{background:#f3fbf8}
+#panda .p-gold{color:#97520b}
+#panda #pBelow{margin:13px 0;line-height:1.8}
+#panda #pDetail{position:fixed;inset:0 0 0 auto;background:#f6f9fb;border:0;margin:0;color:var(--ink);width:min(845px,100vw);height:100%;max-width:100%;max-height:100%;padding:0;box-shadow:-8px 0 34px #0c253826;overflow:auto}
+#panda #pDetail .p-head{position:sticky;top:0;z-index:2;align-items:flex-start;background:white;border-bottom:1px solid var(--line);padding:18px 22px;gap:10px}
+#panda #pDetail .p-head .row{flex:none;gap:5px}
+#panda #pDetail .p-head>div{min-width:0;overflow-wrap:anywhere}
+#panda #pDetail .p-head h2{margin-bottom:3px;font-size:20px}
+#panda .p-drawer{padding:0 20px 22px}
+#panda #pDetail h3{margin:18px 0 10px}
+#panda #pDetail .panel+.panel{margin-top:10px}
+#panda #pDetail .p-terms{display:grid;gap:10px;grid-template-columns:1.5fr repeat(3,1fr);align-items:center;font-size:13px;padding:12px 14px;overflow-wrap:anywhere}
+#panda #pDetail .p-terms b,#panda .p-terms small{display:block}
+#panda #pDetail .p-terms b{margin-top:3px}
+#panda #pDetail .p-terms div:first-child{color:var(--sea)}
+#panda #pDetail td,#panda #pDetail th{font-size:12px;white-space:normal;overflow-wrap:anywhere;padding:10px}
+#panda #pDetail table{table-layout:fixed}
+#panda .p-meta{font-size:12px;padding:10px 14px;color:#536a7d;background:#f6fafb}
+#panda #pDetail .bar select{max-width:100%}
+#panda .p-pages{display:flex;align-items:center;gap:9px}
+#panda .p-table-msg{padding:32px 16px;text-align:center;color:var(--quiet)}
+#panda .p-inline{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#panda #pWhich{min-width:120px;max-width:min(260px,100%)}
+#panda #pSummary{font-size:12px;color:var(--quiet);margin-top:4px}
+@media(max-width:1000px){
+ #panda .foot{display:none}
+ #panda nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #panda nav button{justify-content:center}
+ #panda nav button .icon{display:none}
+ #panda #pResults td,#panda #pResults th{padding:10px}
+}
+@media(max-width:740px){
+ #panda #pIntro{margin:6px 0}
+ #panda #pCards .tile strong{font-size:19px}
+ #panda #pDrop{padding:20px 9px}
+ #panda .p-upload{padding:14px}
+ #panda #pSearch{width:100%}
+ #panda .p-filter select{max-width:100%;flex:auto}
+ #panda .p-options{grid-template-columns:1fr;gap:12px}
+ #panda .p-options>div{font-size:12px}
+ #panda .p-lead{font-size:13px;margin-bottom:15px}
+ #panda .brand{height:48px}
+ #panda .top button{font-size:12px;min-height:30px;padding:4px 8px}
+ #panda .p-drawer{padding:0 11px 16px}
+ #panda #pDetail .p-terms{grid-template-columns:repeat(3,minmax(0,1fr));font-size:12px;gap:7px;padding:10px}
+ #panda #pDetail .p-terms div:first-child{grid-column:1/-1}
+ #panda .p-terms small{font-size:10px}
+ #panda table thead{display:none}
+ #panda tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border-top:1px solid var(--line);padding:10px 12px;gap:9px;align-items:start}
+ #panda #pResults td,#panda #pDetail td{display:block;width:auto;border:none;padding:0;text-align:left;font-size:12px}
+ #panda td[data-label]::before{display:block;font-size:10px;color:#697e93;content:attr(data-label);margin-bottom:2px}
+ #panda #pResults td:first-child{grid-column:1/-1;width:100%}
+ #panda #pResults td:last-child{text-align:left}
+ #panda #pResults td small{font-size:11px}
+ #panda td .p-hit{font-size:14px}
+ #panda #pDetail .p-head{padding:12px 14px}
+ #panda #pDetail footer,#panda footer{padding:10px 12px}
+ #panda #pDetail .bar{flex-wrap:wrap}
+ #panda .p-inline select{flex:1;min-width:95px}
+ #panda .p-inline{width:100%}
+ #panda nav button{font-size:11px}
+ #panda .p-badge .icon{display:none}
+ #panda .top{gap:5px}
+ #panda #pCards{gap:8px}
+ #panda #pCards .tile{padding:10px}
+}
+</style>
+<div id="panda">
+<aside>
+ <div id="pBrand"></div>
+ <nav aria-label="月額パンダ検証" id="pNav" hidden>
+  <div class="category">TFG ｜ 月額パンダ</div>
+  <button data-list="members"><span data-picon="people"></span>会員別</button>
+  <button data-list="contracts"><span data-picon="card"></span>契約一覧</button>
+  <button data-list="payments"><span data-picon="calendar"></span>決済履歴</button>
+  <button data-list="issues"><span data-picon="alert"></span>要確認</button>
+ </nav>
+ <div class="foot"><hr><small>TFG 専用</small><small>端末内でのみ処理</small><small>送信・課金なし</small></div>
+</aside>
+<div class="shell">
+ <header class="top">
+  <div class="row"><b>TFG</b><span class="sep">／</span><span class="scope">月額パンダ検証</span><span class="pill ok p-badge"><span data-picon="check"></span>閲覧専用</span></div>
+  <div class="row"><button id="pExample">サンプル画面へ</button><button id="pChange" hidden>ファイルを変更</button><button id="pClear" hidden>読込データを消去</button></div>
+ </header>
+ <main>
+  <section id="pIntro">
+   <h1>月額パンダの契約・決済を確認</h1>
+   <p class="p-lead">TFGの登録メールごとに、契約開始日と単発・継続の決済履歴を確認できます。</p>
+   <div class="panel p-upload">
+    <div id="pDrop">
+     <div class="p-file-icon"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg></div>
+     <h2>ZIP・CSVをここにドロップ</h2>
+     <button class="primary" id="pSelect">ファイルを選ぶ</button>
+     <input type="file" accept=".zip,.csv" multiple hidden id="pInput" autocomplete="off">
+     <small>複数選択可　／　UTF-8・Shift_JIS</small>
+    </div>
+    <div id="pFiles"></div>
+    <div id="pReady" hidden>
+     <div class="p-controls"><span id="pStatus" role="status"></span><button class="primary" id="pRun">検証を開始<span data-picon="right"></span></button></div>
+     <div id="pProblem" class="errorBox" role="alert" hidden></div>
+    </div>
+    <div class="p-options">
+     <div><b>保存済みのZIPを使う</b>「TFG_移行前照合」の重複確認版を解凍せずに選びます。修正後の契約と全期間決済明細だけを読み込みます。</div>
+     <div><b>終了済みの契約も調べる</b>月額パンダの契約一覧「全て」のCSVと、全期間決済明細CSVを選びます。ZIPと一緒に選んだ契約CSVを優先します。</div>
+    </div>
+   </div>
+   <p class="p-safety"><span data-picon="check"></span><span>この端末のブラウザ内で処理します。外部送信、台帳の更新、Stripeへの登録・課金は行いません。タブを閉じると読み込み内容が消えます。元ファイルは残ります。</span></p>
+  </section>
+  <section id="pView" hidden>
+   <div class="title"><div><h1 id="pHeading"></h1><p id="pSummary"></p></div></div>
+   <div id="pCards" class="metrics"></div>
+   <div id="pWarning" hidden></div>
+   <div class="panel">
+    <div class="bar p-filter">
+     <label class="search"><span data-picon="search"></span><input type="search" id="pSearch" placeholder="氏名・メール・商品・番号" aria-label="氏名・メール・商品・番号で検索" autocomplete="off" spellcheck="false"></label>
+     <select id="pKind" aria-label="商品区分"></select>
+     <select id="pReason" aria-label="確認理由"></select>
+     <select id="pMethod" aria-label="支払い方法"></select>
+     <select id="pMonth" aria-label="決済実行月"></select>
+     <select id="pResult" aria-label="決済結果"></select>
+     <button id="pReset">絞り込み解除</button>
+    </div>
+    <div id="pInfo" class="p-meta"></div>
+    <div class="tableWrap"><table id="pResults"></table></div>
+    <footer id="pFoot"></footer>
+   </div>
+   <div id="pBelow" class="hint"></div>
+  </section>
+ </main>
+</div>
+<dialog id="pDetail" aria-label="会員別の契約と決済">
+ <div class="bar p-head"><div><h2 id="pName"></h2><div id="pMail"></div></div>
+  <div class="row"><button id="pJump">決済履歴へ</button><button id="pClose" aria-label="閉じる"><span data-picon="close"></span></button></div></div>
+ <div class="p-drawer">
+  <h3>月額パンダの契約 <span class="p-count" id="pN"></span></h3>
+  <div id="pAgreements"></div>
+  <p class="hint" style="margin-top:10px">開始日は商品ごとの契約CSVの記録です。TFGの当初入会日・初回利用日は別途確認してください。</p>
+  <h3>決済履歴</h3>
+  <div class="panel" id="pHistoryPanel">
+   <div class="bar"><div class="p-inline"><select id="pWhich" aria-label="契約の選択"></select><select id="pType" aria-label="会員の決済区分"></select><select id="pState" aria-label="会員の決済結果"></select></div></div>
+   <div id="pStats" class="p-meta"></div>
+   <table id="pHistory"></table><footer id="pPager"></footer>
+  </div>
+  <p class="hint" style="margin-top:12px">照合できた明細のみ表示。失敗と返金日がある明細は成功額に含めません。返金額・未収残高はこの履歴から確定できません。</p>
+ </div>
+</dialog>
+</div>
