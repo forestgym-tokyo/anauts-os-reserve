@@ -55,15 +55,9 @@ function publishStaffShiftMonth(body) {
     const now = new Date();
     const actor = String(auth.staff_code || auth.email || "").trim();
     upsertStaffShiftPublication_(storeCode, month, "PUBLISHED", actor, now);
-
-    return successResponse({
-      store_code: storeCode,
-      target_month: month,
-      status: "PUBLISHED",
-      is_published: true,
-      published_by: actor,
-      published_at: now
-    });
+    const saved = buildStaffShiftPublicationStatus_(storeCode, month);
+    if (!saved.is_published) throw new Error("公開状態の保存を確認できませんでした。再確認してください。");
+    return successResponse(saved);
   } catch (error) {
     return errorResponse(error.message, "SHIFT_PUBLICATION_SAVE_ERROR");
   } finally {
@@ -84,9 +78,9 @@ function markStaffShiftMonthDraft_(storeCode, month) {
 
 function upsertStaffShiftPublication_(storeCode, month, status, actor, now) {
   const sheet = getStaffShiftPublicationSheet_();
-  const existing = readStaffShiftPublicationRows_(sheet).find(function (row) {
+  const existing = readStaffShiftPublicationRows_(sheet).filter(function (row) {
     return row.store_code === storeCode && row.target_month === month;
-  });
+  }).pop();
   const published = status === "PUBLISHED";
   const values = [
     existing && existing.publication_id || Utilities.getUuid(),
@@ -98,11 +92,11 @@ function upsertStaffShiftPublication_(storeCode, month, status, actor, now) {
     now
   ];
 
-  if (existing) {
-    sheet.getRange(existing._row, 1, 1, values.length).setValues([values]);
-  } else {
-    sheet.getRange(sheet.getLastRow() + 1, 1, 1, values.length).setValues([values]);
-  }
+  const rowNumber = existing ? existing._row : sheet.getLastRow() + 1;
+  // Sheets can coerce yyyy-MM into a Date. Preserve the key as literal text.
+  sheet.getRange(rowNumber, 3).setNumberFormat("@");
+  sheet.getRange(rowNumber, 1, 1, values.length).setValues([values]);
+  SpreadsheetApp.flush();
   clearStaffShiftPublicationCache_();
 }
 
@@ -202,9 +196,9 @@ function buildStaffShiftPublicationStatus_(storeCode, month) {
 function getStaffShiftPublicationRecord_(storeCode, month) {
   if (month < STAFF_SHIFT_PUBLICATION_START_MONTH) return null;
   return readStaffShiftPublicationRows_(getStaffShiftPublicationSheet_())
-    .find(function (row) {
+    .filter(function (row) {
       return row.store_code === storeCode && row.target_month === month;
-    }) || null;
+    }).pop() || null;
 }
 
 function isStaffShiftMonthPublishedFromMap_(map, storeCode, month) {
@@ -272,13 +266,22 @@ function readStaffShiftPublicationRows_(sheet) {
     });
     row.publication_id = String(row.publication_id || "").trim();
     row.store_code = normalizeStaffShiftPublicationStore_(row.store_code);
-    row.target_month = String(row.target_month || "").trim();
+    row.target_month = readStaffShiftPublicationMonth_(row.target_month);
     row.status = String(row.status || "DRAFT").trim().toUpperCase();
     row.published_by = String(row.published_by || "").trim();
     return row;
   }).filter(function (row) {
     return !!row.store_code && /^\d{4}-\d{2}$/.test(row.target_month);
   });
+}
+
+function readStaffShiftPublicationMonth_(value) {
+  if (Object.prototype.toString.call(value) === "[object Date]") {
+    if (isNaN(value.getTime())) return "";
+    return Utilities.formatDate(value,
+      SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(), "yyyy-MM");
+  }
+  return String(value || "").trim();
 }
 
 function normalizeStaffShiftPublicationStore_(value) {
