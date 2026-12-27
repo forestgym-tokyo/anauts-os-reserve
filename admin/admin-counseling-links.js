@@ -30,6 +30,7 @@
       .counsel-link-table th,.counsel-link-table td{padding:13px 12px;border-bottom:1px solid rgba(255,255,255,.08);text-align:left;font-size:12px;vertical-align:middle}
       .counsel-link-table th{position:sticky;top:0;background:#151c17;color:#91a198;font-size:10px;letter-spacing:.06em;z-index:1}
       .counsel-link-table tr:last-child td{border-bottom:0}
+      .counsel-link-table .counsel-choice{display:inline-flex;align-items:center;gap:6px;min-width:32px;min-height:32px;cursor:pointer;white-space:nowrap;color:#80df92}
       .counsel-link-table input[type=checkbox]{width:18px;height:18px;accent-color:#63d179}
       .counsel-link-status{display:inline-flex;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.08);font-size:10px;font-weight:800;white-space:nowrap}
       .counsel-link-status.is-sent{color:#79dc8c;background:rgba(99,209,121,.12)}
@@ -114,6 +115,9 @@
     el.classList.toggle("is-error", !!isError);
   }
 
+  const statusText = value => String(value ?? "").replace(/[\s\u200B-\u200D\uFEFF]/g, "");
+  const isSent = row => statusText(row.mail_status) === "送信済み";
+
   function selectedIds() {
     return [...document.querySelectorAll('#counselingLinksBody input[type="checkbox"]:checked')]
       .map(input => input.value);
@@ -127,7 +131,7 @@
     all.disabled = !inputs.length;
     all.checked = inputs.length > 0 && inputs.every(input => input.checked);
     all.indeterminate = !all.checked && inputs.some(input => input.checked);
-    const unsent = candidates.filter(row => row.mail_status !== "送信済み").length;
+    const unsent = candidates.filter(row => !isSent(row)).length;
     summary.textContent = `対象 ${candidates.length}件／未送信 ${unsent}件／選択中 ${selectedIds().length}件`;
   }
 
@@ -141,18 +145,19 @@
     }
 
     body.innerHTML = candidates.map(row => {
-      const sent = row.mail_status === "送信済み";
-      const attributes = !sent ? "checked data-unsent"
-        : row.answer_status === "未回答" ? 'title="再送する場合は個別に選択"' : "disabled";
+      const sent = isSent(row);
+      const answer = statusText(row.answer_status);
+      const resend = sent && answer === "未回答";
+      const attributes = resend ? 'data-resend' : sent || answer === "回答済み" ? "disabled" : "checked data-unsent";
       const date = `${row.reservation_date || ""} ${row.start_time || ""}`.trim();
       return `<tr>
-        <td><input type="checkbox" value="${escapeHtml(row.reservation_id)}" ${attributes} aria-label="${escapeHtml(row.customer_name)}様を選択"></td>
+        <td><label class="counsel-choice"><input type="checkbox" value="${escapeHtml(row.reservation_id)}" ${attributes} aria-label="${escapeHtml(row.customer_name)}様を選択">${resend ? "再送" : ""}</label></td>
         <td>${escapeHtml(date)}</td>
         <td>${escapeHtml(row.customer_name || "—")}</td>
         <td>${escapeHtml(row.customer_email)}</td>
         <td>${escapeHtml(row.consultation_method || "ONLINE")}</td>
         <td><span class="counsel-link-status ${sent ? "is-sent" : ""}">${escapeHtml(row.mail_status)}</span></td>
-        <td><span class="counsel-link-status ${row.answer_status === "回答済み" ? "is-sent" : ""}">${escapeHtml(row.answer_status)}</span></td>
+        <td><span class="counsel-link-status ${answer === "回答済み" ? "is-sent" : ""}">${escapeHtml(row.answer_status)}</span></td>
       </tr>`;
     }).join("");
     updateSummary();
@@ -181,7 +186,7 @@
       return;
     }
     const selected = candidates.filter(row => ids.includes(String(row.reservation_id)));
-    const resend = selected.filter(row => row.mail_status === "送信済み").length;
+    const resend = selected.filter(row => isSent(row)).length;
     const notice = resend ? "（うち再送 " + resend + "件）" : "";
     const names = selected
       .slice(0, 5).map(row => `${row.customer_name || "氏名未登録"}様`).join("、");
@@ -198,8 +203,9 @@
         reservation_ids: ids
       });
       const data = result.data || {};
-      showMessage(`送信 ${data.sent_count || 0}件／スキップ ${data.skipped_count || 0}件／失敗 ${data.failed_count || 0}件`);
+      const resultMessage = `送信 ${data.sent_count || 0}件／スキップ ${data.skipped_count || 0}件／失敗 ${data.failed_count || 0}件`;
       await loadCandidates();
+      if (!document.querySelector("#counselingLinksMessage").textContent) showMessage(resultMessage);
     } catch (error) {
       showMessage(error?.message || "送信できませんでした。", true);
     } finally {
