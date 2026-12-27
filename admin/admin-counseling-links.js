@@ -80,7 +80,7 @@
         <div class="counsel-link-table-wrap">
           <table class="counsel-link-table">
             <thead><tr>
-              <th><input id="selectAllCounselingLinks" type="checkbox" aria-label="すべて選択"></th>
+              <th><input id="selectAllCounselingLinks" type="checkbox" aria-label="未送信をすべて選択" title="未送信をすべて選択"></th>
               <th>予約日時</th><th>氏名</th><th>メール</th><th>実施方法</th><th>送信</th><th>回答</th>
             </tr></thead>
             <tbody id="counselingLinksBody"></tbody>
@@ -97,7 +97,7 @@
     });
     view.querySelector("#reloadCounselingLinks").addEventListener("click", loadCandidates);
     view.querySelector("#selectAllCounselingLinks").addEventListener("change", event => {
-      view.querySelectorAll('tbody input[type="checkbox"]:not(:disabled)').forEach(input => {
+      view.querySelectorAll('tbody input[data-unsent]').forEach(input => {
         input.checked = event.target.checked;
       });
       updateSummary();
@@ -122,6 +122,11 @@
   function updateSummary() {
     const summary = document.querySelector("#counselingLinksSummary");
     if (!summary) return;
+    const all = document.querySelector("#selectAllCounselingLinks");
+    const inputs = [...document.querySelectorAll("#counselingLinksBody input[data-unsent]")];
+    all.disabled = !inputs.length;
+    all.checked = inputs.length > 0 && inputs.every(input => input.checked);
+    all.indeterminate = !all.checked && inputs.some(input => input.checked);
     const unsent = candidates.filter(row => row.mail_status !== "送信済み").length;
     summary.textContent = `対象 ${candidates.length}件／未送信 ${unsent}件／選択中 ${selectedIds().length}件`;
   }
@@ -137,9 +142,11 @@
 
     body.innerHTML = candidates.map(row => {
       const sent = row.mail_status === "送信済み";
+      const attributes = !sent ? "checked data-unsent"
+        : row.answer_status === "未回答" ? 'title="再送する場合は個別に選択"' : "disabled";
       const date = `${row.reservation_date || ""} ${row.start_time || ""}`.trim();
       return `<tr>
-        <td><input type="checkbox" value="${escapeHtml(row.reservation_id)}" ${sent ? "disabled" : "checked"} aria-label="${escapeHtml(row.customer_name)}様を選択"></td>
+        <td><input type="checkbox" value="${escapeHtml(row.reservation_id)}" ${attributes} aria-label="${escapeHtml(row.customer_name)}様を選択"></td>
         <td>${escapeHtml(date)}</td>
         <td>${escapeHtml(row.customer_name || "—")}</td>
         <td>${escapeHtml(row.customer_email)}</td>
@@ -148,7 +155,6 @@
         <td><span class="counsel-link-status ${row.answer_status === "回答済み" ? "is-sent" : ""}">${escapeHtml(row.answer_status)}</span></td>
       </tr>`;
     }).join("");
-    document.querySelector("#selectAllCounselingLinks").checked = false;
     updateSummary();
   }
 
@@ -174,10 +180,13 @@
       showMessage("送信対象を選択してください。", true);
       return;
     }
-    const names = candidates.filter(row => ids.includes(row.reservation_id))
+    const selected = candidates.filter(row => ids.includes(String(row.reservation_id)));
+    const resend = selected.filter(row => row.mail_status === "送信済み").length;
+    const notice = resend ? "（うち再送 " + resend + "件）" : "";
+    const names = selected
       .slice(0, 5).map(row => `${row.customer_name || "氏名未登録"}様`).join("、");
     const suffix = ids.length > 5 ? `ほか${ids.length - 5}件` : "";
-    if (!window.confirm(`${ids.length}件へ専用回答URLを送信しますか？\n\n${names}${suffix}`)) return;
+    if (!window.confirm(`${ids.length}件へ専用回答URLを送信しますか？${notice}\n\n${names}${suffix}`)) return;
 
     const button = document.querySelector("#sendCounselingLinks");
     button.disabled = true;
