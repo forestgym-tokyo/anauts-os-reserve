@@ -18,7 +18,8 @@
   const monthKey = (year, month) => date(year, month, 1).slice(0, 7);
   const titles = {
     "2026-11": "秋の超得プラスキャンペーン",
-    "2026-12": "2026年末感謝プラスキャンペーン"
+    "2026-12": "2026年末感謝プラスキャンペーン",
+    "2027-01": "2027新春超特キャンペーン"
   };
   const defaultFields = {method: "クレジット", plan: "キャンペーンレギュラー",
     benefit: "パーソナル無料", enrollment: "WEB／見学日入会"};
