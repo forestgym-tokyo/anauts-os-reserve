@@ -398,6 +398,18 @@ function getTfgSettlement_(body){
     if(!row)throw new Error("この承認URLは無効です。");
     if(row.status==="SUPERSEDED")throw new Error("この承認URLは再発行により無効になりました。最新の精算書をご確認ください。");
     if(["APPROVED","DEFERRED"].indexOf(row.status)<0 && tfgSettlementParseJst_(row.expiresAt).getTime()<Date.now())throw new Error("精算条件が更新されたため、この承認URLは無効になりました。最新の精算書をご確認ください。");
+    if(body.viewDisplayed===true){
+      if(row.status!=="PENDING")return tfgSettlementJson_({ok:true,notified:false});
+      const time=Utilities.formatDate(new Date(),TFG_SETTLEMENT_CONFIG.TIMEZONE,"yyyy/MM/dd HH:mm:ss");
+      GmailApp.sendEmail(TFG_SETTLEMENT_CONFIG.ADMIN_EMAIL,
+        "【Forest Gym】精算明細が開かれました｜"+row.memberName+" 様（"+row.memberNo+"）｜"+time,
+        ["精算明細ページの表示を検知しました。","",
+         "表示検知日時（日本時間）："+time,"会員番号："+row.memberNo,"氏名："+row.memberName+" 様",
+         "退会予定："+row.withdrawalDate,"精算金額："+row.total.toLocaleString("ja-JP")+"円",
+         "精算ID："+row.id,"","本人確認・承認前の表示通知です。スタッフによるリンクの確認や再読み込みも含みます。"].join("\n"),
+        {name:"The Forest Gym"});
+      return tfgSettlementJson_({ok:true,notified:true});
+    }
     const campaignProgress=tfgSettlementCampaignProgress_(row.items,row.withdrawalDate);
     return tfgSettlementJson_({ok:true,data:{settlementId:row.id,memberName:row.memberName,withdrawalDate:row.withdrawalDate,items:row.items,total:row.total,status:row.status,approvedAt:row.approvedAt,deferredAt:row.deferredAt,paymentMethod:row.paymentMethod,paymentNote:row.paymentNote,campaignProgress:campaignProgress,bank:row.paymentMethod==="BANK_TRANSFER"?{bankName:TFG_SETTLEMENT_CONFIG.BANK_NAME,branch:TFG_SETTLEMENT_CONFIG.BANK_BRANCH,accountType:TFG_SETTLEMENT_CONFIG.BANK_ACCOUNT_TYPE,accountNo:TFG_SETTLEMENT_CONFIG.BANK_ACCOUNT_NO,accountName:TFG_SETTLEMENT_CONFIG.BANK_ACCOUNT_NAME}:null}});
   }catch(e){return tfgSettlementJson_({ok:false,code:"GET_ERROR",message:e.message||"精算内容を取得できませんでした。"});}
