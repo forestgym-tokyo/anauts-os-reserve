@@ -1,0 +1,19 @@
+name: Release TFG settlement view notification
+on:
+  push:
+    branches: [release/tfg-view-fc13eb13]
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node tests/tfg-settlement-view.test.cjs
+      - run: node scripts/release-tfg-view.mjs deploy
+        env:
+          CLASP_JSON: ${{ secrets.CLASP_JSON }}
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
