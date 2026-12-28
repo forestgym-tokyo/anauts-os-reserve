@@ -2,6 +2,7 @@ name: Release TFG settlement view notification
 on:
   push:
     branches: [release/tfg-view-fc13eb13]
+concurrency: tfg-settlement-view-release
 permissions:
   contents: read
 jobs:
