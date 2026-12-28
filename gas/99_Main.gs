@@ -472,35 +472,171 @@ function doGet(e) {
 }
 
 
-function notifyWebJoinView_(body) {
-  const channel = body.channel;
-  if ((channel !== "HP" && channel !== "LINE") ||
-      typeof body.viewId !== "string" || !/^[a-f0-9]{32}$/.test(body.viewId))
-    return tfgSettlementJson_({ok:false});
+// WEB入会の閲覧・入力・完了通知。入力値や端末固有IDは進捗データに保存しない。
+function webJoinTime_(ms) {
+  return Utilities.formatDate(new Date(ms), "Asia/Tokyo", "yyyy/MM/dd HH:mm:ss");
+}
+
+function webJoinDelta_(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return Math.floor(s / 60) + "分" + s % 60 + "秒";
+}
+
+function webJoinSend_(event, row, at, notes) {
+  const text = [
+    "八千代緑が丘店　WEB入会（" + row.channel + "版）",
+    event + "　" + webJoinTime_(at) + "（日本時間）",
+    "同一ブラウザの累計閲覧：" + (row.count ? row.count + "回" : "不明"),
+    "前回閲覧：" + (row.prev ? webJoinTime_(row.prev) : row.count === 1 ? "初回" : "不明"),
+    "今回の表示：" + webJoinTime_(row.open),
+    row.start ? "入力開始：" + webJoinTime_(row.start) : "",
+    notes, "受付記号：" + row.id.slice(0, 8)
+  ].filter(Boolean).join("\n");
+  GmailApp.sendEmail(TFG_SETTLEMENT_CONFIG.ADMIN_EMAIL,
+    "【Forest Gym】WEB入会" + event + "（" + row.channel + "）｜" + webJoinTime_(at),
+    text, {name:"The Forest Gym"});
+}
+
+// 呼び出し元でスクリプトロックを取得。既存の毎分・日次送信上限を共有。
+function webJoinQuota_(props, cache, at) {
+  const minute = "webJoinMinute:" + Math.floor(at / 60000);
+  const n = Number(cache.get(minute) || 0);
+  const day = Utilities.formatDate(new Date(at),"Asia/Tokyo","yyyyMMdd");
+  const daily = JSON.parse(props.getProperty("webJoinCount") || "{}");
+  const total = daily.day === day ? daily.total : 0;
+  if (n >= 20 || total >= 150) return false;
+  props.setProperty("webJoinCount", JSON.stringify({day:day,total:total+1}));
+  cache.put(minute,String(n+1),120);
+  return true;
+}
+
+function notifyWebJoinView_(b) {
+  const now = Date.now(), ev = b.stage || "view", id = b.journey || b.viewId;
+  const validId = x => typeof x === "string" && /^[a-f0-9]{32}$/.test(x);
+  if (!["HP","LINE"].includes(b.channel) || !validId(b.viewId) || !validId(id) ||
+      !["view","start","activity","handoff"].includes(ev)) return tfgSettlementJson_({ok:false});
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(2500)) return tfgSettlementJson_({ok:false});
+  let send = false, row;
   try {
-    const cache = CacheService.getScriptCache();
-    const key = "webJoin:" + body.viewId;
-    const minute = "webJoinMinute:" + Math.floor(Date.now()/60000);
-    const count = Number(cache.get(minute) || 0);
-    const props = PropertiesService.getScriptProperties();
-    const day = Utilities.formatDate(new Date(),"Asia/Tokyo","yyyyMMdd");
-    const daily = JSON.parse(props.getProperty("webJoinCount") || "{}");
-    const total = daily.day === day ? daily.total : 0;
-    if (cache.get(key) || count >= 20 || total >= 150)
-      return tfgSettlementJson_({ok:true,notified:false});
-    props.setProperty("webJoinCount",JSON.stringify({day:day,total:total+1}));
-    cache.put(key,"1",600);
-    cache.put(minute,String(count+1),120);
+    const props = PropertiesService.getScriptProperties(), cache = CacheService.getScriptCache();
+    const key = "joinFlow:" + id, view = "webJoin:" + b.viewId;
+    const prev = Number.isSafeInteger(b.previous) && b.previous > 1577836800000 && b.previous <= now + 300000 ? b.previous : 0;
+    const age = Number.isSafeInteger(b.elapsed) && b.elapsed >= 0 && b.elapsed <= 86400000 ? b.elapsed : 0;
+    const info = {id:id, channel:b.channel, open:now-age, prev:prev,
+      count:Number.isSafeInteger(b.views) && b.views > 0 && b.views <= 10000000 ? b.views : 0};
+    row = JSON.parse(props.getProperty(key) || "null");
+    if (ev === "view") {
+      if (cache.get(view) || !webJoinQuota_(props,cache,now)) return tfgSettlementJson_({ok:true,notified:false});
+      cache.put(view, "1", 1800);
+      row = Object.assign({},info,{open:now});
+      send = true;
+    } else {
+      if (row && (row.channel !== b.channel || row.confirmed)) return tfgSettlementJson_({ok:true});
+      if (!row) {
+        if (ev === "activity" || !webJoinQuota_(props,cache,now)) return tfgSettlementJson_({ok:true,notified:false});
+        row = Object.assign(info,{start:now});
+        send = true;
+      }
+      if (row.idle && ev !== "handoff") row.idle = false;
+      row.last = now;
+      if (ev === "handoff") row.handoff = now;
+      props.setProperty(key,JSON.stringify(row));
+    }
   } finally { lock.releaseLock(); }
-  const time = Utilities.formatDate(new Date(),"Asia/Tokyo","yyyy/MM/dd HH:mm:ss");
-  GmailApp.sendEmail(TFG_SETTLEMENT_CONFIG.ADMIN_EMAIL,
-    "【Forest Gym】WEB入会画面が開かれました（" + channel + "）｜" + time,
-    "八千代緑が丘店のWEB入会フォームが表示されました。\n画面：" + channel + "版\n検知日時（日本時間）：" + time +
-    "\n\n入会完了前の表示通知です。再読み込みやスタッフによる確認も含まれます。",
-    {name:"The Forest Gym"});
-  return tfgSettlementJson_({ok:true,notified:true});
+  if (send) webJoinSend_(ev === "view" ? "画面が開かれました" : "・入力開始", row, now,
+    ev === "view" ? "再読み込みやスタッフによる確認も含みます。" : "表示から入力開始まで：" + webJoinDelta_(row.start-row.open));
+  return tfgSettlementJson_({ok:true,notified:send});
+}
+
+// 入会受付の自社控えと、自社送信済みの手続き完了メールだけを照合する。
+// 申込ごとの記号、割当番号、宛先が一致した場合のみ完了扱い。決済成功とは区別する。
+function webJoinReceipts_(since) {
+  const admin = TFG_SETTLEMENT_CONFIG.ADMIN_EMAIL.toLowerCase();
+  const records = Object.create(null), done = [];
+  const query = 'in:sent from:me after:' + Math.floor((since-300000)/1000) +
+    ' {subject:"新規入会フォーム入力通知" subject:"ご入会手続き完了のお知らせ"}';
+  GmailApp.search(query,0,100).forEach(t => t.getMessages().forEach(m => {
+    const at = m.getDate().getTime(), subject = m.getSubject();
+    const addr = s => (s.match(/<([^<>]+)>/) || [null,s])[1].trim().toLowerCase();
+    if (at < since-300000 || addr(m.getFrom()) !== admin || m.isDraft()) return;
+    const body = m.getPlainBody().replace(/\r/g,"");
+    if (subject === "【The Forest Gym】新規入会フォーム入力通知" && addr(m.getTo()) === admin) {
+      const token = body.match(/■決済URL\s+https:\/\/getsugaku-panda\.jp\/subscription\/apply\/\d+#tfg_attribution=([^\s]+)/);
+      const no = body.match(/■割当会員番号\s+(\d+)\s/);
+      const email = body.match(/■メールアドレス\s+([^\s]+@[^\s]+)/);
+      if (!token || !no || !email) return;
+      try {
+        const id = JSON.parse(decodeURIComponent(token[1])).joinReceipt;
+        if (/^[0-9a-f]{32}$/.test(id)) records[id] = {at:at,no:no[1],email:email[1].toLowerCase()};
+      } catch (_) {}
+    } else if (subject === "【The Forest Gym】ご入会手続き完了のお知らせ" && body.includes("WEBにてご入会")) {
+      const no = body.match(/■\s*会員ID\s*[A-Za-z]+(\d+)\b/);
+      if (no) done.push({at:at,no:no[1],email:addr(m.getTo())});
+    }
+  }));
+  Object.keys(records).forEach(id => {
+    const r = records[id];
+    const matches = done.filter(x => x.at >= r.at && x.no === r.no && x.email === r.email);
+    records[id] = {at:r.at, end:matches.length ? Math.min.apply(null,matches.map(x=>x.at)) : 0};
+  });
+  return records;
+}
+
+// 5分おき。ブラウザが閉じても判定し、照合用の一時記録は最長7日で破棄。
+function checkWebJoinProgress() {
+  const props = PropertiesService.getScriptProperties(), now = Date.now();
+  const keys = props.getKeys().filter(k => /^joinFlow:[a-f0-9]{32}$/.test(k));
+  if (!keys.length) return;
+  const rows = keys.map(k => JSON.parse(props.getProperty(k) || "null")).filter(Boolean);
+  if (!rows.length) return;
+  const due = rows.filter(r => !r.done && (r.handoff || r.confirmed || now-r.last >= 1800000));
+  const receipts = due.length ? webJoinReceipts_(Math.min.apply(null,due.map(r=>r.start))) : {};
+  rows.forEach(old => {
+    const key = "joinFlow:" + old.id, lock = LockService.getScriptLock();
+    if (!lock.tryLock(1200)) return;
+    let event, notes, at, row;
+    try {
+      row = JSON.parse(props.getProperty(key) || "null");
+      if (!row || row.last !== old.last) return;
+      const rec = receipts[row.id];
+      if (row.done || now-row.start > 604800000 || (row.idle && !rec && now-row.last > 86400000)) {
+        props.deleteProperty(key);
+        return;
+      }
+      if (rec && rec.at >= row.start-300000) {
+        row.confirmed = rec.at;
+        if (rec.end && rec.end >= row.start) {
+          event = "・手続き完了メール送信済み";
+          at = rec.end;
+          notes = "入力開始から完了メール送信まで：" + webJoinDelta_(at-row.start) +
+            "\n表示から完了メール送信まで：" + webJoinDelta_(at-row.open) +
+            "\n入力開始から会員登録まで：" + webJoinDelta_(rec.at-row.start) +
+            "\nスタッフの処理待ち時間を含みます。決済日時は未確認です。";
+        }
+      } else if (!row.idle && !row.confirmed && now-row.last >= 1800000) {
+        event = row.handoff ? "・決済画面遷移後の受付未確認" : "・入力途中の離脱（推定）";
+        at = now;
+        notes = "最終操作の検知：" + webJoinTime_(row.last) + "\n30分以上、操作と会員登録の確認がありません。再開の可能性があります。";
+      }
+      if (event && webJoinQuota_(props,CacheService.getScriptCache(),now)) {
+        if (row.confirmed) row.done = true;
+        else row.idle = true;
+      } else event = "";
+      if (row.confirmed || event) props.setProperty(key,JSON.stringify(row));
+    } finally { lock.releaseLock(); }
+    if (event) {
+      try { webJoinSend_(event,row,at,notes); }
+      catch(err) {
+        if (props.getProperty(key) === JSON.stringify(row)) {
+          row.done = false;
+          row.idle = false;
+          props.setProperty(key,JSON.stringify(row));
+        }
+        throw err;
+      }
+    }
+  });
 }
 
 function doPost(e) {
