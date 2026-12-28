@@ -472,6 +472,37 @@ function doGet(e) {
 }
 
 
+function notifyWebJoinView_(body) {
+  const channel = body.channel;
+  if ((channel !== "HP" && channel !== "LINE") ||
+      typeof body.viewId !== "string" || !/^[a-f0-9]{32}$/.test(body.viewId))
+    return tfgSettlementJson_({ok:false});
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(2500)) return tfgSettlementJson_({ok:false});
+  try {
+    const cache = CacheService.getScriptCache();
+    const key = "webJoin:" + body.viewId;
+    const minute = "webJoinMinute:" + Math.floor(Date.now()/60000);
+    const count = Number(cache.get(minute) || 0);
+    const props = PropertiesService.getScriptProperties();
+    const day = Utilities.formatDate(new Date(),"Asia/Tokyo","yyyyMMdd");
+    const daily = JSON.parse(props.getProperty("webJoinCount") || "{}");
+    const total = daily.day === day ? daily.total : 0;
+    if (cache.get(key) || count >= 20 || total >= 150)
+      return tfgSettlementJson_({ok:true,notified:false});
+    props.setProperty("webJoinCount",JSON.stringify({day:day,total:total+1}));
+    cache.put(key,"1",600);
+    cache.put(minute,String(count+1),120);
+  } finally { lock.releaseLock(); }
+  const time = Utilities.formatDate(new Date(),"Asia/Tokyo","yyyy/MM/dd HH:mm:ss");
+  GmailApp.sendEmail(TFG_SETTLEMENT_CONFIG.ADMIN_EMAIL,
+    "【Forest Gym】WEB入会画面が開かれました（" + channel + "）｜" + time,
+    "八千代緑が丘店のWEB入会フォームが表示されました。\n画面：" + channel + "版\n検知日時（日本時間）：" + time +
+    "\n\n入会完了前の表示通知です。再読み込みやスタッフによる確認も含まれます。",
+    {name:"The Forest Gym"});
+  return tfgSettlementJson_({ok:true,notified:true});
+}
+
 function doPost(e) {
   try {
     let body = {};
@@ -499,6 +530,9 @@ function doPost(e) {
        * 管理側作成のみ認証必須。会員側はワンタイムURL＋会員番号＋登録メールで照合。
        * =====================================================
        */
+      case "webJoinView":
+        return notifyWebJoinView_(body);
+
       case "getTfgSettlementMember":
         requireAuth_(body, ["ADMIN", "MANAGER"]);
         return getTfgSettlementMember_(body);
