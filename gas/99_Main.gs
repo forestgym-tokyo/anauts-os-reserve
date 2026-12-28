@@ -497,7 +497,7 @@ function webJoinSend_(event, row, at, notes) {
     text, {name:"The Forest Gym"});
 }
 
-// 呼び出し元でスクリプトロックを取得。既存の毎分・日次送信上限を共有。
+// 実行者（所有者）のロックを使用し、シフト処理とは分離。既存の毎分・日次送信上限を共有。
 function webJoinQuota_(props, cache, at) {
   const minute = "webJoinMinute:" + Math.floor(at / 60000);
   const n = Number(cache.get(minute) || 0);
@@ -515,7 +515,7 @@ function notifyWebJoinView_(b) {
   const validId = x => typeof x === "string" && /^[a-f0-9]{32}$/.test(x);
   if (!["HP","LINE"].includes(b.channel) || !validId(b.viewId) || !validId(id) ||
       !["view","start","activity","handoff"].includes(ev)) return tfgSettlementJson_({ok:false});
-  const lock = LockService.getScriptLock();
+  const lock = LockService.getUserLock();
   if (!lock.tryLock(2500)) return tfgSettlementJson_({ok:false});
   let send = false, row;
   try {
@@ -593,7 +593,7 @@ function checkWebJoinProgress() {
   const due = rows.filter(r => !r.done && (r.handoff || r.confirmed || now-r.last >= 1800000));
   const receipts = due.length ? webJoinReceipts_(Math.min.apply(null,due.map(r=>r.start))) : {};
   rows.forEach(old => {
-    const key = "joinFlow:" + old.id, lock = LockService.getScriptLock();
+    const key = "joinFlow:" + old.id, lock = LockService.getUserLock();
     if (!lock.tryLock(1200)) return;
     let event, notes, at, row;
     try {
