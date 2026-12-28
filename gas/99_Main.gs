@@ -482,13 +482,53 @@ function webJoinDelta_(ms) {
   return Math.floor(s / 60) + "分" + s % 60 + "秒";
 }
 
+// 画面から届いた表示情報を制限し、メール内への改行・リンク挿入を防ぐ。
+function webJoinContext_(b, now) {
+  const clean = v => typeof v === "string" && /^[\p{L}\p{M}0-9 ＆&'’,.()_-]{1,80}$/u.test(v) && !/\.[A-Za-z]{2}/.test(v) ? v : "";
+  const n = b.network || {};
+  const ip = typeof n.ip === "string" && n.ip.length <= 45 &&
+    (/^\d{1,3}(\.\d{1,3}){3}$/.test(n.ip) && n.ip.split(".").every(x=>Number(x)<=255) ||
+     /^[a-fA-F0-9:]+$/.test(n.ip) && n.ip.split(":").length>=3) ? n.ip : "";
+  const jp = n.country === "JP";
+  const label = v => v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[ -](shi|ku|ken|fu|to|prefecture|city)$/,"");
+  const region = clean(n.region), city = clean(n.city);
+  const en = "hokkaido aomori iwate miyagi akita yamagata fukushima ibaraki tochigi gunma saitama chiba tokyo kanagawa niigata toyama ishikawa fukui yamanashi nagano gifu shizuoka aichi mie shiga kyoto osaka hyogo nara wakayama tottori shimane okayama hiroshima yamaguchi tokushima kagawa ehime kochi fukuoka saga nagasaki kumamoto oita miyazaki kagoshima okinawa".split(" ");
+  const ja = "北海道 青森県 岩手県 宮城県 秋田県 山形県 福島県 茨城県 栃木県 群馬県 埼玉県 千葉県 東京都 神奈川県 新潟県 富山県 石川県 福井県 山梨県 長野県 岐阜県 静岡県 愛知県 三重県 滋賀県 京都府 大阪府 兵庫県 奈良県 和歌山県 鳥取県 島根県 岡山県 広島県 山口県 徳島県 香川県 愛媛県 高知県 福岡県 佐賀県 長崎県 熊本県 大分県 宮崎県 鹿児島県 沖縄県".split(" ");
+  const pref = jp ? ja[en.indexOf(label(region))] || region : region;
+  const local = {yachiyo:"八千代市",funabashi:"船橋市",sakura:"佐倉市",narashino:"習志野市",chiba:"千葉市",shiroi:"白井市",inzai:"印西市",ichikawa:"市川市",kamagaya:"鎌ケ谷市",kashiwa:"柏市",matsudo:"松戸市",narita:"成田市",yotsukaido:"四街道市",urayasu:"浦安市",ichihara:"市原市"};
+  const place = pref === "千葉県" && Object.prototype.hasOwnProperty.call(local,label(city)) ? local[label(city)] : city;
+  const isp = clean(n.isp);
+  const carrier = /ntt[ ,_-]*docomo/i.test(isp) ? "NTTドコモ" : /softbank/i.test(isp) ? "ソフトバンク" : isp;
+  const status = {timeout:"照会時間切れ",early:"照会前に操作・画面移動",empty:"照会結果なし",error:"通信制限またはエラー",ok:"情報なし"};
+  const stamp = v => Number.isSafeInteger(v) && v > 1577836800000 && v <= now+300000 ? v : 0;
+  return {
+    device:clean(b.device),browser:clean(b.browser),ip:ip,region:pref,city:place,
+    isp:carrier || (/^\d{1,10}$/.test(n.asn) ? "事業者名不明（AS" + n.asn + "）" : ""),
+    reason:Object.prototype.hasOwnProperty.call(status,b.lookup) ? status[b.lookup] : "旧画面・未取得",
+    first:stamp(b.first),today:Number.isSafeInteger(b.today) && b.today>0 && b.today<=b.views ? b.today : 0,
+    lower:b.lowerBound===true,shown:stamp(b.opened)
+  };
+}
+
 function webJoinSend_(event, row, at, notes) {
+  const x = row.details || {};
+  const missing = "不明（" + (x.reason || "更新前の記録") + "）";
   const text = [
     "八千代緑が丘店　WEB入会（" + row.channel + "版）",
     event + "　" + webJoinTime_(at) + "（日本時間）",
+    "閲覧日時：" + webJoinTime_(row.open),
+    "流入経路：" + row.channel + "（フォーム別）",
+    "推定都道府県：" + (x.region || missing),
+    "推定市区町村：" + (x.city || missing),
+    "IPアドレス：" + (x.ip || missing),
+    "通信事業者：" + (x.isp || missing),
+    "使用端末：" + (x.device || "不明（端末判別不可）"),
+    "ブラウザ：" + (x.browser || "不明（ブラウザ判別不可）"),
+    "同一ブラウザでの閲覧：" + (x.today ? "本日" + (x.lower ? "少なくとも" : "") + x.today + "回目" : "不明（履歴なし）"),
+    "初回閲覧：" + (x.first ? webJoinTime_(x.first) : row.count ? "不明（旧版に記録なし）" : "不明（履歴なし）"),
     "同一ブラウザの累計閲覧：" + (row.count ? row.count + "回" : "不明"),
     "前回閲覧：" + (row.prev ? webJoinTime_(row.prev) : row.count === 1 ? "初回" : "不明"),
-    "今回の表示：" + webJoinTime_(row.open),
+    "※地域と通信事業者は回線からの推定です。現在地や契約先と異なる場合があります。",
     row.start ? "入力開始：" + webJoinTime_(row.start) : "",
     notes, "受付記号：" + row.id.slice(0, 8)
   ].filter(Boolean).join("\n");
@@ -523,13 +563,14 @@ function notifyWebJoinView_(b) {
     const key = "joinFlow:" + id, view = "webJoin:" + b.viewId;
     const prev = Number.isSafeInteger(b.previous) && b.previous > 1577836800000 && b.previous <= now + 300000 ? b.previous : 0;
     const age = Number.isSafeInteger(b.elapsed) && b.elapsed >= 0 && b.elapsed <= 86400000 ? b.elapsed : 0;
-    const info = {id:id, channel:b.channel, open:now-age, prev:prev,
+    const details = webJoinContext_(b,now);
+    const info = {id:id, channel:b.channel, open:details.shown || now-age, prev:prev,details:details,
       count:Number.isSafeInteger(b.views) && b.views > 0 && b.views <= 10000000 ? b.views : 0};
     row = JSON.parse(props.getProperty(key) || "null");
     if (ev === "view") {
       if (cache.get(view) || !webJoinQuota_(props,cache,now)) return tfgSettlementJson_({ok:true,notified:false});
       cache.put(view, "1", 1800);
-      row = Object.assign({},info,{open:now});
+      row = info;
       send = true;
     } else {
       if (row && (row.channel !== b.channel || row.confirmed)) return tfgSettlementJson_({ok:true});
