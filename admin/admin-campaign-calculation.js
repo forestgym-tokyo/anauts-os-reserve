@@ -12,7 +12,7 @@
   else {
     // A previously installed home-screen app can load this script with cached HTML.
     const script = document.createElement("script");
-    script.src = "./campaign-calculation-rules.js?v=20261228-newyear";
+    script.src = "./campaign-calculation-rules.js?v=20261228-newyear-plus";
     script.onload = () => initialize(globalThis.CampaignCalculationRules);
     document.head.append(script);
   }
