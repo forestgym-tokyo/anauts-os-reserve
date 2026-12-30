@@ -80,7 +80,8 @@ try{
  pending.push([performancePath,stagedPerformance]);
  for(const [name,sourcePath] of [
   ['96_TourEnrollmentCompletion.js','gas/96_TourEnrollmentCompletion.gs'],
-  ['96_CampaignCalculationRules.js','admin/campaign-calculation-rules.js']
+  ['96_CampaignCalculationRules.js','admin/campaign-calculation-rules.js'],
+  ...['97_TfgStripePayments','97_TfgStripeSandboxCharges','97_TfgStripeSandboxEnrollment'].map(name=>[name+'.js','gas/'+name+'.gs'])
  ]){
   const target=path.join(live,name),source=fs.readFileSync(path.join(root,sourcePath),'utf8');
   const current=fs.existsSync(target)?fs.readFileSync(target,'utf8'):null;

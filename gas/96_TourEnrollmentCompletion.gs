@@ -246,10 +246,12 @@ function findSmallestTourCompletionMember_(master) {
   return candidate;
 }
 
-function validateTourCompletionSelection_(body, now) {
+function validateTourCompletionSelection_(body, now, requireCardRegistration = true) {
   if (body.consent_confirmed !== true) throw new Error("ご本人の入会同意を確認してください。");
   const payment = body.payment_method;
-  if (payment === "card" && body.card_registered !== true) throw new Error("月額パンダのクレカ登録を確認してください。");
+  if (payment === "card" && requireCardRegistration && body.card_registered !== true) {
+    throw new Error("月額パンダのクレカ登録を確認してください。");
+  }
   if (payment !== "card" && payment !== "bank") throw new Error("支払方法を選択してください。");
 
   const created = Utilities.formatDate(now || new Date(), "Asia/Tokyo", "yyyy-MM-dd");

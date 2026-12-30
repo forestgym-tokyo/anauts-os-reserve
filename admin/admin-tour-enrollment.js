@@ -51,6 +51,9 @@
       .tour-enroll-grid .tour-enroll-check{display:flex;align-items:center;gap:9px;min-height:30px}
       .tour-enroll-check input{width:18px;height:18px;margin:0;flex:none;accent-color:#173d2e}
       .tour-enroll-receipts{display:grid;gap:5px;margin:0 0 7px;padding-left:26px;font-size:13px}
+      .tour-enroll-stripe-link{display:inline-block;margin-top:6px;font-size:13px}
+      .tour-enroll-billing-preview{margin-top:12px;font-size:13px}
+      .tour-enroll-billing-preview p{margin:0 0 5px;font-weight:800}
       .tour-enroll-message{margin:0;color:#b42318;font-size:13px;line-height:1.7;overflow-wrap:anywhere}
       .tour-enroll-message:not(:empty){margin-top:12px}
       .tour-enroll-message.is-complete{background:#ecfdf3;border:1px solid #abefc6;border-radius:12px;
@@ -70,6 +73,16 @@
   function startDatesFor(rules, today) {
     return rules.availableMonthsForDate(today, "store").map(month =>
       rules.campaignPeriod(month).start.filter(date => date >= today && date.startsWith(month + "-")));
+  }
+
+  function stripeCheckoutUrl(value) {
+    try {
+      const url = new URL(value);
+      if (url.origin === "https://checkout.stripe.com" && !url.username && !url.password) return url.href;
+    } catch (_) {
+      return "";
+    }
+    return "";
   }
 
   function renderCalendar(calendar, months, selected) {
@@ -171,6 +184,10 @@
                 <label id="tourEnrollCardCheck" class="tour-enroll-check" hidden>
                   <input id="tourEnrollCardRegistered" type="checkbox">月額パンダのクレカ登録を確認した
                 </label>
+                <div id="tourEnrollStripe" hidden>
+                  <div class="tour-enroll-note">Stripeのテストモードです。テスト用カードを使用してください。</div>
+                  <a id="tourEnrollStripeLink" class="tour-enroll-stripe-link" target="_blank" rel="noopener noreferrer" hidden>Stripeのカード登録画面を開く（新しいタブ）</a>
+                </div>
                 <div id="tourEnrollBankCheck" hidden>
                   <ul id="tourEnrollReceiptFees" class="tour-enroll-receipts"></ul>
                   <label class="tour-enroll-check"><input id="tourEnrollBankReceived" type="checkbox">上記の会費を店頭で受領した</label>
@@ -179,6 +196,10 @@
             </div>
           </fieldset>
           <p id="tourEnrollMessage" class="tour-enroll-message" role="status"></p>
+          <div id="tourEnrollBillingPreview" class="tour-enroll-billing-preview" hidden>
+            <p>テスト用の請求予定</p>
+            <ul id="tourEnrollBillingItems" class="tour-enroll-receipts"></ul>
+          </div>
         </div>
         <div class="tour-enroll-actions">
           <button id="tourEnrollClose" class="ghost-button" type="button">閉じる</button>
@@ -201,6 +222,7 @@
     const calendarButton = find("CalendarButton");
     const consent = find("Consent");
     const card = find("CardRegistered");
+    const stripeLink = find("StripeLink");
     const bank = find("BankReceived");
     const message = find("Message");
     const submit = find("Submit");
@@ -210,6 +232,8 @@
     let created = tokyoDate.format(new Date());
     let busy = false;
     let completed = false;
+    let stripeEnabled = null;
+    let stripeRegistration = null;
 
     plan.replaceChildren(...Object.entries(rules.tourPlanCodes).map(([label, code]) =>
       new Option(label.replace(/^キャンペーン/, "キャンペーン "), code)));
@@ -229,15 +253,28 @@
       return rules.calculateTourEnrollment(calculation, start.value.slice(0, 7));
     }
 
+    function resetStripeRegistration() {
+      stripeRegistration = null;
+      stripeLink.hidden = true;
+      stripeLink.removeAttribute("href");
+    }
+
     function updateSubmit() {
-      submit.disabled = busy || !consent.checked ||
-        !(payment.value === "card" && card.checked || payment.value === "bank" && bank.checked);
+      const isCard = payment.value === "card";
+      const useStripe = isCard && stripeEnabled === true;
+      find("CardCheck").hidden = !isCard || stripeEnabled !== false;
+      find("Stripe").hidden = !useStripe;
+      submit.disabled = busy || !consent.checked || !(useStripe ||
+        isCard && stripeEnabled === false && card.checked || payment.value === "bank" && bank.checked);
+      if (busy || completed) return;
+      if (useStripe) submit.textContent = stripeRegistration ? "カード登録結果を確認" : "Stripeでテストカード登録";
+      else submit.textContent = isCard && stripeEnabled === null ? "支払方法を確認中…" : "送信";
     }
 
     function updateConfirmations() {
       consent.checked = card.checked = bank.checked = false;
+      resetStripeRegistration();
       find("BenefitWrap").hidden = !plan.value.startsWith("CP_");
-      find("CardCheck").hidden = payment.value !== "card";
       find("BankCheck").hidden = payment.value !== "bank";
 
       const fees = payment.value === "bank" ? calculateFees().receiptFees : [];
@@ -248,6 +285,78 @@
       }));
       message.textContent = "";
       updateSubmit();
+    }
+
+    async function checkStripeAvailability() {
+      try {
+        const response = await apiPost({action: "getTfgStripeEnrollmentAvailability"});
+        stripeEnabled = response.data?.enabled === true;
+      } catch (_) {
+        stripeEnabled = false;
+      }
+      if (overlay.isConnected && !completed) updateSubmit();
+    }
+
+    async function submitStripeEnrollment(payload) {
+      const preparing = !stripeRegistration;
+      if (!preparing && JSON.stringify(payload) !== JSON.stringify(stripeRegistration.payload)) {
+        updateConfirmations();
+        message.textContent = "入会内容が変わりました。内容を確認し、テストカード登録をやり直してください。";
+        return;
+      }
+
+      const request = preparing ? {action: "prepareTfgStripeEnrollment", ...payload} :
+        {action: "checkTfgStripeEnrollment", ...payload, registration_id: stripeRegistration.id};
+      const response = await apiPost(request);
+      const result = response.data;
+      const checkoutUrl = result?.url && stripeCheckoutUrl(result.url);
+      const status = result?.status || (preparing && checkoutUrl ? "pending" : "");
+      if (result?.url && !checkoutUrl) throw new Error("Stripeのカード登録URLを確認できませんでした。");
+      if (preparing) {
+        if (typeof result?.registration_id !== "string" || !result.registration_id.trim()) {
+          throw new Error("Stripeのテストカード登録情報を取得できませんでした。");
+        }
+        stripeRegistration = {id: result.registration_id, payload};
+      }
+      if (checkoutUrl) stripeLink.href = checkoutUrl;
+      switch (status) {
+        case "pending":
+          stripeLink.hidden = !stripeLink.hasAttribute("href");
+          message.textContent = stripeLink.hidden ?
+            "Stripeの登録画面を準備中です。少し待ってから登録結果を確認してください。" :
+            "Stripeの画面でテストカードを登録し、この画面に戻って登録結果を確認してください。";
+          return;
+        case "processing":
+          stripeLink.hidden = true;
+          message.textContent = "Stripeでカード登録を処理中です。少し待ってから登録結果を確認してください。";
+          return;
+        case "expired":
+          resetStripeRegistration();
+          message.textContent = "Stripeのカード登録画面は有効期限を過ぎました。新しい登録画面を作成してください。";
+          return;
+        case "complete": {
+          resetStripeRegistration();
+          completed = true;
+          fieldset.hidden = true;
+          message.classList.add("is-complete");
+          message.textContent = "テストカードの登録を確認しました。実際の請求は発生していません。";
+          const items = (Array.isArray(result.billing_preview) ? result.billing_preview : [])
+            .filter(item => typeof item?.label === "string" && typeof item.due_date === "string" &&
+              Number.isInteger(item.amount) && item.amount >= 0)
+            .map(({label, due_date, amount}) => {
+              const row = document.createElement("li");
+              row.textContent = `${label}　${due_date}　${yen.format(amount)}円`;
+              return row;
+            });
+          find("BillingItems").replaceChildren(...items);
+          find("BillingPreview").hidden = items.length === 0;
+          submit.textContent = "別の方でテスト";
+          return;
+        }
+        default:
+          if (preparing) resetStripeRegistration();
+          throw new Error("Stripeのテストカード登録状況を確認できませんでした。");
+      }
     }
 
     function fillApplicant(type, index = 1) {
@@ -293,15 +402,26 @@
     }
 
     fillApplicant("SELF", initialGuestIndex);
+    checkStripeAvailability();
     for (const button of types) {
       button.addEventListener("click", () => {
         const index = Number(button.dataset.guestIndex || 1);
         if (button.dataset.kind !== kind || index !== guestIndex) fillApplicant(button.dataset.kind, index);
       });
     }
+    fieldset.addEventListener("input", event => {
+      if (stripeRegistration && event.target.matches('input:not([type="checkbox"])')) updateConfirmations();
+    });
     fieldset.addEventListener("change", event => {
-      if (event.target.type === "checkbox") updateSubmit();
-      else updateConfirmations();
+      if (event.target.type !== "checkbox") {
+        updateConfirmations();
+        return;
+      }
+      if (event.target === consent && !consent.checked && stripeRegistration) {
+        resetStripeRegistration();
+        message.textContent = "";
+      }
+      updateSubmit();
     });
     start.addEventListener("click", () => setCalendarOpen(calendar.hidden));
     start.addEventListener("keydown", event => {
@@ -337,7 +457,7 @@
         open(reservation, trigger, rules, twoGuests && kind === "SELF" ? 3 - guestIndex : 1);
         return;
       }
-      if (refreshDate() || submit.disabled) return;
+      if ((!stripeRegistration && refreshDate()) || submit.disabled) return;
       const applicant = Object.fromEntries(Object.keys(source).map(field => [field, fields[field].value.trim()]));
       if (!applicant.customer_name || !applicant.customer_email || !applicant.customer_phone) {
         message.textContent = "氏名・メールアドレス・電話番号をすべて入力してください。";
@@ -356,6 +476,20 @@
       }
 
       const selectedBenefit = benefit.closest("label").hidden ? "" : benefit.value;
+      const useStripe = payment.value === "card" && stripeEnabled === true;
+      const payload = {
+        reservation_id: reservation.reservation_id,
+        enrollment_type: kind,
+        ...(kind === "SELF" ? {guest_index: guestIndex} : {}),
+        ...applicant,
+        payment_method: payment.value,
+        plan_code: plan.value,
+        start_date: start.value,
+        benefit_code: selectedBenefit,
+        created_date: created,
+        consent_confirmed: consent.checked,
+        first_month_fee: firstMonthFee
+      };
       const summary = [
         "次の内容で登録し、Gmailの下書きを作成します。",
         "",
@@ -368,29 +502,23 @@
         `スタート日　${start.value}`,
         ...(selectedBenefit ? [`キャンペーン特典　${benefit.selectedOptions[0].text}`] : [])
       ].join("\n");
-      if (!window.confirm(summary)) return;
-      if (refreshDate()) return;
+      if (!useStripe && !window.confirm(summary)) return;
+      if (!stripeRegistration && refreshDate()) return;
 
+      const focusStripeLink = useStripe && !stripeRegistration;
       busy = true;
       fieldset.disabled = submit.disabled = closeButton.disabled = true;
-      submit.textContent = "登録・下書き作成中…";
+      submit.textContent = useStripe ? "Stripeに接続中…" : "登録・下書き作成中…";
       setCalendarOpen(false);
       message.textContent = "";
       try {
+        if (useStripe) {
+          await submitStripeEnrollment(payload);
+          return;
+        }
         const response = await apiPost({
-          action: "createTourEnrollmentDraftFromForm",
-          reservation_id: reservation.reservation_id,
-          enrollment_type: kind,
-          ...(kind === "SELF" ? {guest_index: guestIndex} : {}),
-          ...applicant,
-          payment_method: payment.value,
-          plan_code: plan.value,
-          start_date: start.value,
-          benefit_code: selectedBenefit,
-          created_date: created,
-          consent_confirmed: consent.checked,
+          action: "createTourEnrollmentDraftFromForm", ...payload,
           card_registered: payment.value === "card" && card.checked,
-          first_month_fee: firstMonthFee,
           receipts: bank.checked ? receipts.map(({row, amount}) => ({row, amount})) : []
         });
         const result = response.data;
@@ -403,8 +531,7 @@
         message.textContent = `${status}\n会員番号　${result.member_id}\n宛先　${result.email}`;
         submit.textContent = "別の方を登録";
       } catch (error) {
-        message.textContent = error.message || "入会手続きに失敗しました。";
-        submit.textContent = "送信";
+        message.textContent = error.message || (useStripe ? "Stripeのテストカード登録に失敗しました。" : "入会手続きに失敗しました。");
       } finally {
         busy = false;
         closeButton.disabled = false;
@@ -412,6 +539,7 @@
         else {
           fieldset.disabled = false;
           updateSubmit();
+          if (focusStripeLink && !stripeLink.hidden) stripeLink.focus();
         }
       }
     });
