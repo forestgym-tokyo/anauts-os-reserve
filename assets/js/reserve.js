@@ -1146,11 +1146,20 @@ function isTourSlotBookableNow_(slot, fallbackDate = "") {
   return Number.isFinite(deadline) && Date.now() < deadline;
 }
 
+// Forest Gym staff accept only tours on New Year's Eve 2026.
+function isTfgStaffBookingClosed_(date) {
+  return String(date || "").replace(/\//g, "-").slice(0, 10) === "2026-12-31" &&
+    ["COUNSEL", "PROCEDURE", "MEAL_PLANNING", "TRAINING_SUPPORT45", "UNSUBSCRIBE"]
+      .includes(String(selectedService?.service_code || "").trim().toUpperCase());
+}
+
 function getRenderableSlots_(result) {
   const rawSlots = result && result.data && Array.isArray(result.data.slots)
     ? result.data.slots
     : [];
-  if (!isTourService_()) return rawSlots;
+  if (!isTourService_()) {
+    return rawSlots.filter(slot => !isTfgStaffBookingClosed_(slot?.date || result.data.date));
+  }
 
   const fallbackDate = result && result.data ? result.data.date : "";
   return rawSlots.filter((slot) =>
@@ -1699,6 +1708,11 @@ async function submitDietCounselingReservationWithConfirmation_(payload) {
 async function submitReservation(event) {
   event.preventDefault();
   hideError();
+
+  if (isTfgStaffBookingClosed_(selectedSlot?.date)) {
+    showError("12月31日のスタッフ対応は店内見学のみです。別の日を選択してください。");
+    return;
+  }
 
   if (!selectedSlot) {
     showError("予約時間を選択してください。");
