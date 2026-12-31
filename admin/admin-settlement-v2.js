@@ -166,7 +166,7 @@ function recalculateCampaign_(){
     item.paymentSequence=isFirstMonth?null:sequence;
     item.normal=Number(item.baseNormal||0);
     item.paid=Number(item.basePaid||0);
-    if(pending)item.paid=0;
+    if(pending||item.status==="未払")item.paid=0;
     if(!isFirstMonth&&item.paid>0)completed++;
     item.settlement=!legacyFlatPlan&&sequence<=12?Math.max(0,item.normal-item.paid):0;
     item.note=isFirstMonth?"日割り差額（満12か月の継続期間に含めない）":sequence<=12?`継続月数 ${sequence}/12か月`:"継続条件達成後";
@@ -199,7 +199,7 @@ function render(){
   const body=$("#settlementRows"); body.innerHTML="";
   current.items.forEach((x,i)=>{
     const tr=document.createElement("tr");
-    const status=x.kind==="MONTH"?`<select data-status="${i}"><option value="通常"${x.status==="通常"?" selected":""}>通常</option><option value="休会"${x.status==="休会"?" selected":""}>休会</option></select>`:"—";
+    const status=x.kind==="MONTH"?`<select data-status="${i}"><option value="通常"${x.status==="通常"?" selected":""}>通常</option><option value="休会"${x.status==="休会"?" selected":""}>休会</option><option value="未払"${x.status==="未払"?" selected":""}>未払</option></select>`:"—";
     const displayLabel=x.status==="休会"?"休会費":x.label;
     tr.innerHTML=`<td>${x.target}</td><td>${status}</td><td>${displayLabel}<div style="font-size:11px;color:#91a198">${x.note||""}</div></td><td class="num">${yen(x.paid)}</td><td class="num">${yen(x.normal)}</td><td class="num"><strong>${yen(x.settlement)}</strong></td>`;
     body.append(tr);
@@ -336,7 +336,7 @@ function buildMemberPreviewHtml_(){
   const rows=current.items.map(x=>`
     <tr>
       <td style="padding:10px 6px;border-bottom:1px solid #e2e9e5;font-size:12px">${escapePreview_(x.target||"—")}</td>
-      <td style="padding:10px 6px;border-bottom:1px solid #e2e9e5;font-size:12px">${escapePreview_(x.status==="休会"?"休会費":(x.label||""))}${String(x.note||"").includes("最終月請求なし（0円）")?`<small style="display:block;color:#66746d">${escapePreview_(x.note)}</small>`:""}</td>
+      <td style="padding:10px 6px;border-bottom:1px solid #e2e9e5;font-size:12px">${escapePreview_(x.status==="休会"?"休会費":(x.label||"")+(x.status==="未払"?"（未払）":""))}${String(x.note||"").includes("最終月請求なし（0円）")?`<small style="display:block;color:#66746d">${escapePreview_(x.note)}</small>`:""}</td>
       <td style="padding:10px 6px;border-bottom:1px solid #e2e9e5;font-size:12px;text-align:right;white-space:nowrap">${yen(x.paid)}</td>
       <td style="padding:10px 6px;border-bottom:1px solid #e2e9e5;font-size:12px;text-align:right;white-space:nowrap">${yen(x.normal)}</td>
       <td style="padding:10px 6px;border-bottom:1px solid #e2e9e5;font-size:12px;text-align:right;white-space:nowrap"><strong>${yen(x.settlement)}</strong></td>

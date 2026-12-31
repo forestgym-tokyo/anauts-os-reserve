@@ -291,3 +291,26 @@ test("server zero billing does not waive an earlier month with a forged final-mo
   assert.ok(scope.saved[3].settlement>0);
   assert.equal(scope.saved.at(-1).settlement,0);
 });
+
+test("manual unpaid months zero paid, preserve dates and rates, and restore on switching back",()=>{
+  const data=fixture("2026-07-30","2027-01-31");
+  data.items[2].status=data.items[4].status="未払";
+  const result=adminCalculate(adminSource,data,false);
+  const saved=serverCalculate(result,false);
+  for(const rows of [result.items,saved]){
+    assert.equal(rows[2].paid,0);
+    assert.equal(rows[2].settlement,1500);
+    assert.equal(rows[4].status,"未払");
+    assert.equal(rows[4].paid,0);
+    assert.equal(rows[4].normal,7480);
+    assert.equal(rows[4].settlement,7480);
+    assert.equal(rows[5].paymentSequence,3);
+  }
+  result.items[4].status="休会";
+  const paused=adminCalculate(adminSource,result,false);
+  assert.equal(paused.items[4].paid,550);
+  paused.items[4].status="通常";
+  const restored=adminCalculate(adminSource,paused,false);
+  assert.equal(restored.items[4].paid,4950);
+  assert.equal(restored.items[4].settlement,2530);
+});
