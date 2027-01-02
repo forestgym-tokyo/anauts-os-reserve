@@ -8,19 +8,68 @@ const note=s=>console.log('::notice::'+s);
 fs.writeFileSync(tmp+'/auth',process.env.CLASPRC_JSON,{mode:0o600});
 const cfg=JSON.parse(process.env.CLASP_JSON);
 delete process.env.CLASPRC_JSON;delete process.env.CLASP_JSON;
-function cli(dir,...args){
- try{return execFileSync('npx',['--yes','@google/clasp@3.4.1','--json','--auth',tmp+'/auth','--project',dir+'/.clasp.json',...args],{cwd:dir,encoding:'utf8',stdio:'pipe',maxBuffer:30000000})}catch{throw Error(args[0]+' failed')}
+const legacyDeployment = 'AKfycbynTLgYkJCjz2cyE9wgNhRF5yyBlccfsGt-3lFm6sHgrrSiASeZeEzoZzSzkYA3u8mzoA';
+
+async function connect(authFile) {
+  const credentials = JSON.parse(readFileSync(authFile, 'utf8')).tokens.default;
+  const result = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    body: new URLSearchParams({
+      grant_type: 'refresh_token', client_id: credentials.client_id,
+      client_secret: credentials.client_secret, refresh_token: credentials.refresh_token
+    }),
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!result.ok) throw new Error('Google token refresh returned HTTP ' + result.status);
+  const {access_token: token} = await result.json();
+  if (!token) throw new Error('Google returned no access token');
+  const appsScript = 'https://script.googleapis.com/v1/projects';
+  const drive = 'https://www.googleapis.com/drive/v3/files';
+  return async function request(base, path, label, method = 'GET', body, missingOk = false) {
+    const response = await fetch((base === 'script' ? appsScript : drive) + path, {
+      method, headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'},
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(20000)
+    });
+    if (missingOk && response.status === 404) return null;
+    if (!response.ok) throw new Error(label + ' returned HTTP ' + response.status);
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  };
 }
-function pull(name,v){
- const d=tmp+'/'+name;fs.mkdirSync(d+'/gas',{recursive:true});fs.writeFileSync(d+'/.clasp.json',JSON.stringify({scriptId:cfg.scriptId,rootDir:'gas'}));
- cli(d,'pull',...(v?['--versionNumber',String(v)]:[]));return d
+
+const fingerprint = files => files.map(({name,type,source}) =>
+  JSON.stringify([name,type,type === 'JSON' ? JSON.parse(source) : source])).sort().join('\n');
+const request=await connect(tmp+'/auth'),script=(...a)=>request('script',...a),drive=(...a)=>request('drive',...a);
+const adminProject=cfg.scriptId;
+async function locate(){
+  const candidates = [];
+  let token;
+  do {
+    const params = new URLSearchParams({
+      q: "trashed = false and mimeType = 'application/vnd.google-apps.script'",
+      fields: 'nextPageToken,files(id,name)', pageSize: '100'
+    });
+    if (token) params.set('pageToken', token);
+    const page = await drive('?' + params, 'list enrollment scripts');
+    candidates.push(...(page?.files || []).filter(file => /入会|会員|申込|申請|member|enroll|tfg|forest|anauts/i.test(file.name)));
+    token = page?.nextPageToken;
+  } while (token);
+  const legacyMatch = (await Promise.all(candidates.map(async file => {
+    const deployment = await script('/' + file.id + '/deployments/' + legacyDeployment, 'verify WEB deployment', 'GET', undefined, true);
+    return deployment?.deploymentId === legacyDeployment ? {id: file.id, deployment} : null;
+  }))).filter(Boolean);
+  if (legacyMatch.length !== 1 || legacyMatch[0].id === adminProject) throw new Error('Expected existing separate WEB signup deployment was not found');
+  const {id, deployment} = legacyMatch[0];
+return id}
+async function review(label,pid,did){
+const base='/'+pid,dp=base+'/deployments/'+did,dep=(await script(dp,'read deployment')).deploymentConfig;
+const read=async v=>(await script(base+'/content'+(v?'?versionNumber='+v:''),'read code')).files;
+const head=await read(),live=await read(dep.versionNumber);
+note(label+' v'+dep.versionNumber+' synced='+ (fingerprint(head)===fingerprint(live)));
+for(const {name,source:s} of live)if(/1a9b236|会則について|buildRegisteredBody|buildTourCompletionEmail_|計算書のご送付/.test(s)){
+ note([name,s.split(old).length-1,s.split(url).length-1,...s.split('\n').filter(l=>/rulesSection|会則について|buildRegisteredBody|buildTourCompletionEmail_|計算書のご送付/.test(l)).map(l=>l.slice(0,90))].join(' | '))
 }
-function inspect(d){
- for(const f of fs.readdirSync(d+'/gas')){
- const s=fs.readFileSync(d+'/gas/'+f,'utf8');
- if(/1a9b236|会則について|buildRegisteredBody|buildTourCompletionEmail_|計算書のご送付/.test(s)){
- note([f,s.split(old).length-1,s.split(url).length-1,...s.split('\n').filter(l=>/1a9b236|会則について|buildRegisteredBody|buildTourCompletionEmail_|計算書のご送付/.test(l)).map(l=>l.slice(0,110))].join(' | '))
- }}}
-const d=pull('head');
-const current=()=>JSON.parse(cli(d,'list-deployments')).find(x=>x.deploymentId===id);
-const dep=current();note('version '+JSON.stringify(Object.keys(dep))+' '+(dep.versionNumber||dep.deploymentConfig?.versionNumber));inspect(d);
+}
+await review('store',adminProject,id);
+await review('web',await locate(),legacyDeployment);
