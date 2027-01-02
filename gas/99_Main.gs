@@ -707,6 +707,8 @@ function doPost(e) {
        * 管理側作成のみ認証必須。会員側はワンタイムURL＋会員番号＋登録メールで照合。
        * =====================================================
        */
+      case "tourNotice":
+        return notifyTourNotice_(body);
       case "webJoinView":
         return notifyWebJoinView_(body);
 
@@ -1131,3 +1133,30 @@ function health() {
       APP_CONFIG.TIMEZONE
   });
 }
+
+// 見学予約の通知は入会進捗や予約台帳に保存しない。
+function notifyTourNotice_(b) {
+  if (typeof b.viewId !== "string" || !/^[a-f0-9]{32}$/.test(b.viewId) ||
+      !["view","start"].includes(b.stage)) return tfgSettlementJson_({ok:false});
+  const now = Date.now(), start = b.stage === "start";
+  const elapsed = Number.isSafeInteger(b.elapsed) && b.elapsed >= 0 && b.elapsed <= 86400000 ? b.elapsed : 0;
+  const opened = Number.isSafeInteger(b.opened) && Math.abs(now-b.opened-elapsed)<300000 ? b.opened : now-elapsed;
+  const key = "tourNotice:" + b.stage + ":" + b.viewId;
+  const lock = LockService.getUserLock();
+  if (!lock.tryLock(2500)) return tfgSettlementJson_({ok:false});
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache.get(key) || !webJoinQuota_(PropertiesService.getScriptProperties(),cache,now))
+      return tfgSettlementJson_({ok:true,notified:false});
+    cache.put(key,"1",21600);
+  } finally { lock.releaseLock(); }
+  const event = start ? "・入力開始" : "画面が開かれました";
+  const at = webJoinTime_(opened + (start ? elapsed : 0));
+  GmailApp.sendEmail(TFG_SETTLEMENT_CONFIG.ADMIN_EMAIL,
+    "【Forest Gym】見学予約" + event + "｜" + at,
+    ["八千代緑が丘店　見学予約", "閲覧日時：" + webJoinTime_(opened) + "（日本時間）",
+     start ? "入力開始：" + at + "\n表示から入力開始まで：" + webJoinDelta_(elapsed) : "再読み込みやスタッフによる確認も含みます。",
+     "受付記号：" + b.viewId.slice(0,8)].join("\n"), {name:"The Forest Gym"});
+  return tfgSettlementJson_({ok:true,notified:true});
+}
+
