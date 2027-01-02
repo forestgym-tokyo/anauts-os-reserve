@@ -55,20 +55,13 @@ async function locate(){
     candidates.push(...(page?.files || []).filter(file => /入会|会員|申込|申請|member|enroll|tfg|forest|anauts/i.test(file.name)));
     token = page?.nextPageToken;
   } while (token);
-  for(const file of candidates.filter(f=>f.name==="入会連絡メール")){
-   const base="/"+file.id;
-   const deps=(await script(base+"/deployments","get deployments")).deployments.filter(x=>x.deploymentConfig.versionNumber);
-   const head=(await script(base+"/content","head")).files;
-   for(const x of deps){const v=x.deploymentConfig.versionNumber;const files=(await script(base+"/content?versionNumber="+v,"live")).files;note("web "+v+" synced="+(fingerprint(head)===fingerprint(files))+" "+files.map(f=>f.source.split(old).length-1))}
-   for(const f of head){const s=f.source;if(s.includes("function buildRegisteredBody"))note(s.split("function buildRegisteredBody")[1].split("function ")[0].split("\n").filter(l=>/予約|RESERVATION|会則|ご不明点|URL|rules/i.test(l)).join(" | "));}
-  }
-  const legacyMatch = (await Promise.all(candidates.map(async file => {
-    const deployment = await script('/' + file.id + '/deployments/' + legacyDeployment, 'verify WEB deployment', 'GET', undefined, true);
-    return deployment?.deploymentId === legacyDeployment ? {id: file.id, deployment} : null;
-  }))).filter(Boolean);
-  if (legacyMatch.length !== 1 || legacyMatch[0].id === adminProject) throw new Error('Expected existing separate WEB signup deployment was not found');
-  const {id, deployment} = legacyMatch[0];
-return id}
+  const targets=candidates.filter(f=>f.name==="入会連絡メール");
+  assert.equal(targets.length,1);
+  const base="/"+targets[0].id;
+  const deps=(await script(base+"/deployments","get deployments")).deployments.filter(x=>x.deploymentConfig.versionNumber);
+  assert.equal(deps.length,1);
+  await review("web",targets[0].id,deps[0].deploymentId);
+}
 async function review(label,pid,did){
 const base='/'+pid,dp=base+'/deployments/'+did,dep=(await script(dp,'read deployment')).deploymentConfig;
 const read=async v=>(await script(base+'/content'+(v?'?versionNumber='+v:''),'read code')).files;
@@ -77,5 +70,39 @@ note(label+' v'+dep.versionNumber+' synced='+ (fingerprint(head)===fingerprint(l
 for(const {name,source:s} of live)if(/1a9b236|会則について|buildRegisteredBody|buildTourCompletionEmail_|計算書のご送付/.test(s)){
  note([name,s.split(old).length-1,s.split(url).length-1,...s.split('\n').filter(l=>/rulesSection|会則について|buildRegisteredBody|buildTourCompletionEmail_|計算書のご送付/.test(l)).map(l=>l.slice(0,90))].join(' | '))
 }
+if(label==='store')return;
+assert.equal(dep.versionNumber,68);
+assert(fingerprint(head)===fingerprint(live));
+const expected=live.map(({name,type,source})=>({name,type,source}));
+const matches=expected.filter(f=>f.source.includes('function buildRegisteredBody('));
+assert.equal(matches.length,1);
+const file=matches[0];
+const start=file.source.indexOf('function buildRegisteredBody(');
+const end=file.source.indexOf('\n}',start);
+assert(end>start);
+const body=file.source.slice(start,end);
+const marker='ご不明点がございましたら';
+assert(body.includes('計算書のご送付')&&body.includes('RESERVATION_URL')&&!/会則|rules\.pdf/.test(body));
+assert.equal(body.split(marker).length,2);
+const section=['■ 会則について','The Forest Gymの会則は、以下のURLからご確認いただけます。',url,'','━━━━━━━━━━━━━━━━━━━','',''].join(body.includes('\r\n')?'\r\n':'\n');
+file.source=file.source.slice(0,start)+body.replace(marker,section+marker)+file.source.slice(end);
+assert.equal(file.source.split(url).length,2);
+assert(!file.source.includes(old));
+new Function(file.source);
+const equal=(a,b)=>fingerprint(a)===fingerprint(b);
+const verify=async(v,expected)=>assert(equal(await read(v),expected),'content mismatch');
+const set=async versionNumber=>script(dp,'publish','PUT',{deploymentConfig:{...dep,versionNumber}});
+const save=async files=>script(base+'/content','save','PUT',{files:files.map(({name,type,source})=>({name,type,source}))});
+await verify(null,head);
+assert.equal((await script(dp,'version')).deploymentConfig.versionNumber,dep.versionNumber);
+await save(expected);
+await verify(null,expected);
+const {versionNumber:v}=await script(base+'/versions','create version','POST',{description:'Update enrollment email rules PDF'});
+await verify(v,expected);
+await set(v);
+for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,2000));if((await script(dp,"check")).deploymentConfig.versionNumber===v)break;}
+assert.equal((await script(dp,'version')).deploymentConfig.versionNumber,v);
+await verify(v,expected);
+note(label+' verified v'+v);
 }
 await review('store',adminProject,id);await locate();
