@@ -11,7 +11,7 @@ delete process.env.CLASPRC_JSON;delete process.env.CLASP_JSON;
 const legacyDeployment = 'AKfycbynTLgYkJCjz2cyE9wgNhRF5yyBlccfsGt-3lFm6sHgrrSiASeZeEzoZzSzkYA3u8mzoA';
 
 async function connect(authFile) {
-  const credentials = JSON.parse(readFileSync(authFile, 'utf8')).tokens.default;
+  const credentials = JSON.parse(fs.readFileSync(authFile, 'utf8')).tokens.default;
   const result = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     body: new URLSearchParams({
