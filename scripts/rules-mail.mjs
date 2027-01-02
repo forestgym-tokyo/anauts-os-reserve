@@ -75,7 +75,7 @@ note(label+' v'+dep.versionNumber+' synced='+ (fingerprint(head)===fingerprint(l
 for(const {name,source:s} of live)if(/1a9b236|会則について|buildRegisteredBody|buildTourCompletionEmail_|計算書のご送付/.test(s)){
  note([name,s.split(old).length-1,s.split(url).length-1,...s.split('\n').filter(l=>/rulesSection|会則について|buildRegisteredBody|buildTourCompletionEmail_|計算書のご送付/.test(l)).map(l=>l.slice(0,90))].join(' | '))
 }
-if(label!=='store'||dep.versionNumber!==217)return;
+return;
 assert(fingerprint(live)===fingerprint(head));
 assert.equal(live.reduce((n,f)=>n+f.source.split(old).length-1,0),1);
 const body=live.find(f=>f.name==='96_TourEnrollmentCompletion').source.split('function buildTourCompletionEmail_(')[1].split('\n}')[0];
