@@ -1,0 +1,18 @@
+name: Check enrollment rules links
+on:
+  push:
+    branches: [ops/rules-mail-20270102]
+permissions:
+  contents: read
+concurrency: anauts-main-gas-production
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node scripts/rules-mail.mjs
+        env:
+          CLASP_JSON: ${{ secrets.CLASP_JSON }}
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
