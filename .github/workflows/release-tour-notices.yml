@@ -1,0 +1,20 @@
+name: Verify tour notification release
+on:
+  push:
+    branches: [release/tour-notices-20270102]
+    paths: ['scripts/release-tour-notices.mjs']
+permissions:
+  contents: read
+concurrency: anauts-main-gas-production
+jobs:
+  tour:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node scripts/release-tour-notices.mjs
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          CLASP_JSON: ${{ secrets.CLASP_JSON }}
